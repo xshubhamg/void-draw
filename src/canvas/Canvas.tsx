@@ -50,8 +50,8 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
     
     // Convex data
     const remoteShapes = useQuery(api.shapes.getShapes, { drawingId });
-    const saveShape = useMutation(api.shapes.saveShape);
-    const deleteRemoteShape = useMutation(api.shapes.deleteShape);
+    const saveShapes = useMutation(api.shapes.saveShapes);
+    const deleteShapes = useMutation(api.shapes.deleteShapes);
     const clearRemoteShapes = useMutation(api.shapes.clearShapes);
 
     // Local state for immediate feedback and history
@@ -64,16 +64,72 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
     const [textPos, setTextPos] = useState<Point>({ x: 0, y: 0 });
     const textInputRef = useRef<HTMLInputElement>(null);
 
+    // Syncing logic refs
+    const pendingSaves = useRef<Map<string, Shape>>(new Map());
+    const pendingDeletes = useRef<Set<string>>(new Set());
+    const syncTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+
+    const syncToConvex = useCallback(async () => {
+      if (syncTimeoutRef.current) {
+        clearTimeout(syncTimeoutRef.current);
+        syncTimeoutRef.current = null;
+      }
+
+      const shapesToSave = Array.from(pendingSaves.current.values());
+      const idsToDelete = Array.from(pendingDeletes.current);
+
+      if (shapesToSave.length === 0 && idsToDelete.length === 0) return;
+
+      const saving = shapesToSave.map(s => ({ elementId: s.id, type: s.type, data: s }));
+      const deleting = [...idsToDelete];
+      
+      pendingSaves.current.clear();
+      pendingDeletes.current.clear();
+
+      try {
+        if (saving.length > 0) {
+          await saveShapes({ drawingId, shapes: saving });
+        }
+        if (deleting.length > 0) {
+          await deleteShapes({ drawingId, elementIds: deleting });
+        }
+      } catch (err) {
+        console.error("Failed to sync shapes:", err);
+      }
+    }, [drawingId, saveShapes, deleteShapes]);
+
+    const queueSync = useCallback(() => {
+      if (syncTimeoutRef.current) clearTimeout(syncTimeoutRef.current);
+      syncTimeoutRef.current = setTimeout(syncToConvex, 3000); 
+    }, [syncToConvex]);
+
+    useEffect(() => {
+      const handleBeforeUnload = () => {
+        void syncToConvex();
+      };
+      window.addEventListener("beforeunload", handleBeforeUnload);
+      return () => {
+        window.removeEventListener("beforeunload", handleBeforeUnload);
+        void syncToConvex();
+      };
+    }, [syncToConvex]);
+
     // Sync remote shapes to local state
+    const isFirstLoad = useRef(true);
     useEffect(() => {
       if (remoteShapes) {
         const transformed: Shape[] = remoteShapes.map((s) => ({
           ...s.data,
           id: s.elementId,
         }));
-        setShapes(transformed);
-        // We don't want to reset history every time a remote change happens
-        // but for a single user, this is fine.
+        
+        if (isFirstLoad.current || (pendingSaves.current.size === 0 && pendingDeletes.current.size === 0)) {
+          setShapes(transformed);
+          if (isFirstLoad.current) {
+            setHistory([transformed]);
+            isFirstLoad.current = false;
+          }
+        }
       }
     }, [remoteShapes]);
 
@@ -106,13 +162,14 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
           setHistoryIndex(newIndex);
           setShapes(undoShapes);
           setSelectedId(null);
-          // TODO: In a real collaborative app, undo would be harder.
-          // For now, we sync the entire state back to Convex.
-          void clearRemoteShapes({ drawingId }).then(() => {
-            undoShapes.forEach(s => {
-              void saveShape({ drawingId, elementId: s.id, type: s.type, data: s });
-            });
+          
+          undoShapes.forEach(s => pendingSaves.current.set(s.id, s));
+          const currentIds = new Set(shapes.map(s => s.id));
+          const undoIds = new Set(undoShapes.map(s => s.id));
+          currentIds.forEach(id => {
+            if (!undoIds.has(id)) pendingDeletes.current.add(id);
           });
+          queueSync();
         }
       },
       redo() {
@@ -122,26 +179,26 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
           setHistoryIndex(newIndex);
           setShapes(redoShapes);
           setSelectedId(null);
-          void clearRemoteShapes({ drawingId }).then(() => {
-            redoShapes.forEach(s => {
-              void saveShape({ drawingId, elementId: s.id, type: s.type, data: s });
-            });
-          });
+          
+          redoShapes.forEach(s => pendingSaves.current.set(s.id, s));
+          queueSync();
         }
       },
       clear() {
-        void clearRemoteShapes({ drawingId });
+        shapes.forEach(s => pendingDeletes.current.add(s.id));
         setShapes([]);
         pushHistory([]);
         setSelectedId(null);
+        void syncToConvex(); // Clear is immediate
       },
       deleteSelected() {
         if (selectedId) {
-          void deleteRemoteShape({ drawingId, elementId: selectedId });
+          pendingDeletes.current.add(selectedId);
           const newShapes = shapes.filter((s) => s.id !== selectedId);
           setShapes(newShapes);
           pushHistory(newShapes);
           setSelectedId(null);
+          queueSync();
         }
       },
       exportPDF(filename?: string) {
@@ -189,11 +246,14 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
             setHistoryIndex(newIndex);
             setShapes(undoShapes);
             setSelectedId(null);
-            void clearRemoteShapes({ drawingId }).then(() => {
-              undoShapes.forEach(s => {
-                void saveShape({ drawingId, elementId: s.id, type: s.type, data: s });
-              });
+            
+            undoShapes.forEach(s => pendingSaves.current.set(s.id, s));
+            const currentIds = new Set(shapes.map(s => s.id));
+            const undoIds = new Set(undoShapes.map(s => s.id));
+            currentIds.forEach(id => {
+              if (!undoIds.has(id)) pendingDeletes.current.add(id);
             });
+            queueSync();
           }
         }
         if ((e.ctrlKey || e.metaKey) && (e.key === "y" || (e.shiftKey && e.key === "z"))) {
@@ -204,19 +264,18 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
             setHistoryIndex(newIndex);
             setShapes(redoShapes);
             setSelectedId(null);
-            void clearRemoteShapes({ drawingId }).then(() => {
-              redoShapes.forEach(s => {
-                void saveShape({ drawingId, elementId: s.id, type: s.type, data: s });
-              });
-            });
+            
+            redoShapes.forEach(s => pendingSaves.current.set(s.id, s));
+            queueSync();
           }
         }
         if ((e.key === "Delete" || e.key === "Backspace") && selectedId) {
-          void deleteRemoteShape({ drawingId, elementId: selectedId });
+          pendingDeletes.current.add(selectedId);
           const newShapes = shapes.filter((s) => s.id !== selectedId);
           setShapes(newShapes);
           pushHistory(newShapes);
           setSelectedId(null);
+          queueSync();
         }
         if (e.key === "Escape") {
           setSelectedId(null);
@@ -224,7 +283,7 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
       };
       window.addEventListener("keydown", handler);
       return () => window.removeEventListener("keydown", handler);
-    }, [historyIndex, history, selectedId, shapes, pushHistory, editingTextId, drawingId, clearRemoteShapes, saveShape, deleteRemoteShape]);
+    }, [historyIndex, history, selectedId, shapes, pushHistory, editingTextId, drawingId, queueSync]);
 
     // Render
     useEffect(() => {
@@ -454,10 +513,11 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
         // Erase shapes under cursor
         const toRemove = shapes.filter((s) => hitTestShape(s, pt));
         if (toRemove.length > 0) {
-          toRemove.forEach(s => void deleteRemoteShape({ drawingId, elementId: s.id }));
+          toRemove.forEach(s => pendingDeletes.current.add(s.id));
           const newShapes = shapes.filter((s) => !hitTestShape(s, pt));
           setShapes(newShapes);
           pushHistory(newShapes);
+          queueSync();
         }
         isDrawing.current = true;
         dragMode.current = "draw";
@@ -603,7 +663,8 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
         if (dragMode.current === "move" || dragMode.current === "resize" || dragMode.current === "rotate") {
           const shape = shapes.find(s => s.id === selectedId);
           if (shape) {
-            void saveShape({ drawingId, elementId: shape.id, type: shape.type, data: shape });
+            pendingSaves.current.set(shape.id, shape);
+            queueSync();
           }
           pushHistory([...shapes]);
         }
@@ -625,10 +686,11 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
         if (s.type === "pen" && s.points.length < 2) valid = false;
 
         if (valid) {
-          void saveShape({ drawingId, elementId: s.id, type: s.type, data: s });
+          pendingSaves.current.set(s.id, s);
           const newShapes = [...shapes, currentShape.current];
           setShapes(newShapes);
           pushHistory(newShapes);
+          queueSync();
         }
         currentShape.current = null;
       }
@@ -650,10 +712,11 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
           fontSize: 18 + activeStrokeWidth * 1.5,
           fontFamily: preferences.defaultFont,
         };
-        void saveShape({ drawingId, elementId: newShape.id, type: newShape.type, data: newShape });
+        pendingSaves.current.set(newShape.id, newShape);
         const newShapes = [...shapes, newShape];
         setShapes(newShapes);
         pushHistory(newShapes);
+        queueSync();
       }
       setEditingTextId(null);
       setTextInput("");
