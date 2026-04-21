@@ -1,0 +1,59 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Inter var", "Inter Variable", ui-sans-serif, system-ui, -apple-system,
+    BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif,
+    "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+
+  --radius-secondary: 4px;
+  --radius-container: 12px;
+
+  --shadow-default: 0 1px 4px rgba(0, 0, 0, 0.1);
+  --shadow-hover: 0 2px 8px rgba(0, 0, 0, 0.12);
+
+  --color-primary: #fca5a5;
+  --color-primary-hover: #f87171;
+
+  --color-secondary: #94a3b8;
+  --color-secondary-hover: #64748b;
+
+  --color-accent: #fbcfe8;
+  --color-accent-hover: #f9a8d4;
+
+  --spacing-form-field: 16px;
+  --spacing-section: 32px;
+
+  /* Semantic Theme Variables */
+  --color-canvas: var(--bg-canvas);
+  --color-surface: var(--bg-surface);
+  --color-border-subtle: var(--border-subtle);
+  --color-text-main: var(--text-main);
+  --color-text-muted: var(--text-muted);
+}
+
+:root {
+  /* Default to Dark Mode */
+  --bg-canvas: #2d262e;
+  --bg-surface: #382d39;
+  --border-subtle: #4b3e4c;
+  --text-main: #f3f4f6;
+  --text-muted: #9ca3af;
+  
+  --color-light: #ffffff;
+  --color-dark: #171717;
+}
+
+/* Base styles */
+body {
+  @apply bg-canvas text-text-main;
+}
+
+.auth-input-field {
+  @apply w-full px-4 py-3 rounded-container border border-border-subtle bg-surface text-text-main focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all placeholder:text-text-muted/50;
+}
+
+.auth-button {
+  @apply w-full py-3 px-4 bg-primary hover:bg-primary-hover text-white font-bold rounded-container shadow-sm hover:shadow-md active:scale-[0.98] transition-all disabled:opacity-50 disabled:active:scale-100 cursor-pointer;
+}
