@@ -2,7 +2,7 @@
 
 A high-performance, real-time collaborative drawing application built with **React 19**, **Convex**, and **Tailwind CSS 4**. Draw, collaborate, and export your ideas seamlessly.
 
-![Void Draw Hero Screenshot](https://via.placeholder.com/1200x600/1e1e1e/ffffff?text=Void+Draw+Workspace+Preview)
+![Void Draw Hero Screenshot](assets/voiddraw-2.png)
 *The modern, minimalist drawing interface with real-time sync.*
 
 ## ✨ Features
@@ -33,10 +33,10 @@ A high-performance, real-time collaborative drawing application built with **Rea
 
 ## 📸 Screenshots
 
-| Dashboard | Canvas Controls |
+| Clean Workspace | Creative Tools |
 | :---: | :---: |
-| ![Dashboard Screenshot](https://via.placeholder.com/600x400/2a2a2a/ffffff?text=Project+Dashboard) | ![Toolbar Screenshot](https://via.placeholder.com/600x400/2a2a2a/ffffff?text=Drawing+Toolbar) |
-| *Manage your drawings and history* | *Access shapes, colors, and grid settings* |
+| ![Workspace Screenshot](assets/voiddraw-1.png) | ![Creative Screenshot](assets/voiddraw-2.png) |
+| *Minimalist interface for focused drawing* | *Rich set of shapes, styles, and freehand tools* |
 
 ---
 
