@@ -9,6 +9,18 @@ export const getDrawing = query({
   },
 });
 
+export const getDrawings = query({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) return [];
+    return await ctx.db
+      .query("drawings")
+      .withIndex("by_ownerId", (q) => q.eq("ownerId", userId))
+      .collect();
+  },
+});
+
 export const createDrawing = mutation({
   args: {
     name: v.string(),
@@ -24,6 +36,7 @@ export const createDrawing = mutation({
   },
   handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
+    if (!userId) throw new Error("Unauthorized: Must be logged in to create drawings");
     return await ctx.db.insert("drawings", {
       name: args.name,
       ownerId: userId,
@@ -50,12 +63,13 @@ export const updateMetadata = mutation({
   },
   handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
+    if (!userId) throw new Error("Unauthorized: Must be logged in to update drawings");
+    
     const drawing = await ctx.db.get(args.id);
     if (!drawing) throw new Error("Drawing not found");
 
-    // Basic auth check: if ownerId is set, only that user can update
-    if (drawing.ownerId && drawing.ownerId !== userId) {
-      throw new Error("Unauthorized to update this drawing");
+    if (drawing.ownerId !== userId) {
+      throw new Error("Unauthorized: You do not own this drawing");
     }
 
     const patch: any = {};
@@ -63,5 +77,33 @@ export const updateMetadata = mutation({
     if (args.preferences !== undefined) patch.preferences = args.preferences;
 
     await ctx.db.patch(args.id, patch);
+  },
+});
+
+export const deleteDrawing = mutation({
+  args: { id: v.id("drawings") },
+  handler: async (ctx, args) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) throw new Error("Unauthorized: Must be logged in to delete drawings");
+
+    const drawing = await ctx.db.get(args.id);
+    if (!drawing) throw new Error("Drawing not found");
+
+    if (drawing.ownerId !== userId) {
+      throw new Error("Unauthorized: You do not own this drawing");
+    }
+
+    // Delete all shapes associated with this drawing
+    const shapes = await ctx.db
+      .query("shapes")
+      .withIndex("by_drawingId", (q) => q.eq("drawingId", args.id))
+      .collect();
+
+    for (const shape of shapes) {
+      await ctx.db.delete(shape._id);
+    }
+
+    // Delete the drawing itself
+    await ctx.db.delete(args.id);
   },
 });

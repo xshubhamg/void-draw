@@ -1,7 +1,7 @@
 import { useRef, useState, useCallback, useEffect } from "react";
 import { Canvas, CanvasRef } from "./canvas/Canvas";
 import { Toolbar } from "./canvas/Toolbar";
-import { Tool, Color, StrokeWidth, UserPreferences, ProjectMetadata, StrokeStyle } from "./canvas/types";
+import { Tool, Color, StrokeWidth, UserPreferences, StrokeStyle } from "./canvas/types";
 import { 
   ArrowCounterClockwise, 
   ArrowClockwise, 
@@ -17,11 +17,19 @@ import {
   FloppyDisk,
   Magnet,
   Selection,
+  User,
+  SignIn,
+  SignOut,
+  FolderOpen,
 } from "@phosphor-icons/react";
 import { motion, AnimatePresence } from "framer-motion";
-import { useQuery, useMutation } from "convex/react";
+import { useQuery, useMutation, useConvexAuth } from "convex/react";
 import { api } from "../convex/_generated/api";
 import { Id } from "../convex/_generated/dataModel";
+import { SignInForm } from "./SignInForm";
+import { SignOutButton } from "./SignOutButton";
+import * as idb from "idb-keyval";
+import { Dashboard } from "./Dashboard";
 
 const COLORS: Color[] = [
   { name: "Ink", value: "#4a4a4a" },
@@ -54,35 +62,61 @@ const DRAWING_ID_KEY = "voiddraw_current_id";
 
 export default function DrawingApp() {
   const canvasRef = useRef<CanvasRef>(null);
+  const { isAuthenticated, isLoading } = useConvexAuth();
 
-  // --- Convex Integration ---
-  const [drawingId, setDrawingId] = useState<Id<"drawings"> | null>(() => {
-    return localStorage.getItem(DRAWING_ID_KEY) as Id<"drawings"> | null;
+  // --- State ---
+  const [drawingId, setDrawingId] = useState<string | null>(() => {
+    return localStorage.getItem(DRAWING_ID_KEY);
   });
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [isDashboardOpen, setIsDashboardOpen] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [localPreferences, setLocalPreferences] = useState<UserPreferences>(DEFAULT_PREFERENCES);
+  const [localName, setLocalName] = useState("Untitled (Local)");
 
+  // --- Convex Hooks ---
   const createDrawing = useMutation(api.drawings.createDrawing);
   const updateDrawing = useMutation(api.drawings.updateMetadata);
-  const drawingData = useQuery(api.drawings.getDrawing, drawingId ? { id: drawingId } : "skip");
+  const drawingData = useQuery(
+    api.drawings.getDrawing, 
+    isAuthenticated && drawingId && drawingId !== "local" ? { id: drawingId as Id<"drawings"> } : "skip"
+  );
 
+  // --- Effect: Load Local Preferences ---
   useEffect(() => {
-    if (!drawingId) {
-      void createDrawing({
-        name: "Untitled",
-        preferences: DEFAULT_PREFERENCES,
-      }).then((id) => {
-        setDrawingId(id);
-        localStorage.setItem(DRAWING_ID_KEY, id);
+    if (!isAuthenticated) {
+      void idb.get<UserPreferences>("voiddraw_prefs_local").then((prefs) => {
+        if (prefs) setLocalPreferences(prefs);
+      });
+      void idb.get<string>("voiddraw_name_local").then((name) => {
+        if (name) setLocalName(name);
       });
     }
-  }, [drawingId, createDrawing]);
+  }, [isAuthenticated]);
 
-  // Derived state from Convex
-  const preferences = drawingData?.preferences ?? DEFAULT_PREFERENCES;
+  // --- Effect: Handle Initial Drawing ID ---
+  useEffect(() => {
+    if (!isLoading) {
+      if (isAuthenticated) {
+        // If logged in but no cloud ID, we don't auto-create one here.
+        // The user should pick one from Dashboard or create one.
+        if (!drawingId || drawingId === "local") {
+          setIsDashboardOpen(true);
+        }
+      } else {
+        // If not logged in, always use "local"
+        setDrawingId("local");
+        localStorage.setItem(DRAWING_ID_KEY, "local");
+      }
+    }
+  }, [isAuthenticated, isLoading, drawingId]);
+
+  // Derived state
+  const preferences = (isAuthenticated && drawingData?.preferences) ? drawingData.preferences : localPreferences;
   const metadata = {
-    name: drawingData?.name ?? "Untitled",
-    updatedAt: drawingData?._creationTime ?? Date.now(), // Fallback
+    name: (isAuthenticated && drawingData?.name) ? drawingData.name : localName,
+    updatedAt: (isAuthenticated && drawingData?._creationTime) ? drawingData._creationTime : Date.now(),
   };
-  // ---------------------------
 
   const [activeTool, setActiveTool] = useState<Tool>("pen");
   const [activeColor, setActiveColor] = useState<Color>(COLORS[0]);
@@ -90,7 +124,6 @@ export default function DrawingApp() {
   const [activeStrokeStyle, setActiveStrokeStyle] = useState<StrokeStyle>(preferences.defaultStrokeStyle);
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
   const handleUndo = useCallback(() => canvasRef.current?.undo(), []);
   const handleRedo = useCallback(() => canvasRef.current?.redo(), []);
@@ -98,17 +131,26 @@ export default function DrawingApp() {
   const handleExport = useCallback(() => canvasRef.current?.exportPDF(metadata.name), [metadata.name]);
 
   const updatePreference = <K extends keyof UserPreferences>(key: K, value: UserPreferences[K]) => {
-    if (!drawingId) return;
     const newPrefs = { ...preferences, [key]: value };
-    void updateDrawing({ id: drawingId, preferences: newPrefs });
+    if (isAuthenticated && drawingId && drawingId !== "local") {
+      void updateDrawing({ id: drawingId as Id<"drawings">, preferences: newPrefs });
+    } else {
+      setLocalPreferences(newPrefs);
+      void idb.set("voiddraw_prefs_local", newPrefs);
+    }
   };
 
   const handleNameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (!drawingId) return;
-    void updateDrawing({ id: drawingId, name: e.target.value });
+    const newName = e.target.value;
+    if (isAuthenticated && drawingId && drawingId !== "local") {
+      void updateDrawing({ id: drawingId as Id<"drawings">, name: newName });
+    } else {
+      setLocalName(newName);
+      void idb.set("voiddraw_name_local", newName);
+    }
   };
 
-  if (!drawingId || !drawingData) {
+  if (isLoading) {
     return (
       <div className="fixed inset-0 bg-canvas flex items-center justify-center">
         <div className="flex flex-col items-center gap-4">
@@ -168,6 +210,16 @@ export default function DrawingApp() {
           </div>
           
           <div className="flex items-center gap-1 sm:gap-2 ml-1 sm:ml-2">
+            {isAuthenticated && (
+              <button
+                onClick={() => setIsDashboardOpen(true)}
+                title="My Drawings"
+                className="p-1.5 rounded-lg text-text-muted hover:bg-canvas hover:text-text-main transition-all"
+              >
+                <FolderOpen size={20} weight="bold" />
+              </button>
+            )}
+
             <button
               onClick={handleExport}
               title="Export to PDF"
@@ -184,6 +236,20 @@ export default function DrawingApp() {
             >
               <Gear size={20} weight={isSettingsOpen ? "fill" : "bold"} />
             </button>
+
+            <div className="w-[1px] h-6 bg-border-subtle mx-1" />
+
+            {isAuthenticated ? (
+              <SignOutButton />
+            ) : (
+              <button
+                onClick={() => setIsAuthModalOpen(true)}
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-primary text-white rounded-xl hover:bg-primary-hover transition-all text-xs font-bold shadow-sm"
+              >
+                <SignIn size={16} weight="bold" />
+                <span>Sign In</span>
+              </button>
+            )}
           </div>
         </div>
       </motion.div>
@@ -361,6 +427,59 @@ export default function DrawingApp() {
               </div>
             </motion.div>
           </>
+        )}
+      </AnimatePresence>
+
+      {/* Auth Modal */}
+      <AnimatePresence>
+        {isAuthModalOpen && (
+          <div className="fixed inset-0 flex items-center justify-center z-50">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setIsAuthModalOpen(false)}
+              className="absolute inset-0 bg-black/40 backdrop-blur-sm"
+            />
+            <motion.div
+              initial={{ scale: 0.9, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.9, opacity: 0 }}
+              className="relative w-full max-w-md bg-surface p-8 rounded-3xl shadow-2xl border border-border-subtle"
+            >
+              <div className="flex flex-col items-center gap-4 mb-8">
+                <div className="w-16 h-16 rounded-2xl bg-primary flex items-center justify-center shadow-lg">
+                  <PencilCircle size={40} weight="fill" className="text-white" />
+                </div>
+                <div className="text-center">
+                  <h2 className="text-2xl font-bold tracking-tight">Welcome to voiddraw</h2>
+                  <p className="text-text-muted text-sm mt-1">Sign in to sync your drawings to the cloud</p>
+                </div>
+              </div>
+              <SignInForm />
+              <button 
+                onClick={() => setIsAuthModalOpen(false)}
+                className="absolute top-4 right-4 text-text-muted hover:text-text-main"
+              >
+                <X size={20} />
+              </button>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Dashboard Modal */}
+      <AnimatePresence>
+        {isDashboardOpen && (
+          <Dashboard 
+            onClose={() => setIsDashboardOpen(false)} 
+            onSelect={(id) => {
+              setDrawingId(id);
+              localStorage.setItem(DRAWING_ID_KEY, id);
+              setIsDashboardOpen(false);
+            }}
+            currentId={drawingId}
+          />
         )}
       </AnimatePresence>
 

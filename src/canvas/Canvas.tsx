@@ -11,9 +11,10 @@ import {
 import { Tool, Shape, Point, PenShape, RectShape, EllipseShape, LineShape, TextShape, UserPreferences, StrokeStyle } from "./types";
 import { renderShape, getShapeBounds, hitTestShape } from "./shapeUtils";
 import { jsPDF } from "jspdf";
-import { useQuery, useMutation } from "convex/react";
+import { useQuery, useMutation, useConvexAuth } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import { Id } from "../../convex/_generated/dataModel";
+import * as idb from "idb-keyval";
 
 export interface CanvasRef {
   undo: () => void;
@@ -24,7 +25,7 @@ export interface CanvasRef {
 }
 
 interface CanvasProps {
-  drawingId: Id<"drawings">;
+  drawingId: string | null;
   activeTool: Tool;
   activeColor: string;
   activeStrokeWidth: number;
@@ -47,12 +48,15 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
   ({ drawingId, activeTool, activeColor, activeStrokeWidth, activeStrokeStyle, onHistoryChange, isDarkMode, preferences }, ref) => {
     const canvasEl = useRef<HTMLCanvasElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
+    const { isAuthenticated } = useConvexAuth();
     
     // Convex data
-    const remoteShapes = useQuery(api.shapes.getShapes, { drawingId });
-    const saveShapes = useMutation(api.shapes.saveShapes);
-    const deleteShapes = useMutation(api.shapes.deleteShapes);
-    const clearRemoteShapes = useMutation(api.shapes.clearShapes);
+    const convexShapes = useQuery(
+      api.shapes.getShapes, 
+      isAuthenticated && drawingId && drawingId !== "local" ? { drawingId: drawingId as Id<"drawings"> } : "skip"
+    );
+    const saveShapesConvex = useMutation(api.shapes.saveShapes);
+    const deleteShapesConvex = useMutation(api.shapes.deleteShapes);
 
     // Local state for immediate feedback and history
     const [shapes, setShapes] = useState<Shape[]>([]);
@@ -69,7 +73,7 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
     const pendingDeletes = useRef<Set<string>>(new Set());
     const syncTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
-    const syncToConvex = useCallback(async () => {
+    const syncToStorage = useCallback(async () => {
       if (syncTimeoutRef.current) {
         clearTimeout(syncTimeoutRef.current);
         syncTimeoutRef.current = null;
@@ -87,51 +91,91 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
       pendingDeletes.current.clear();
 
       try {
-        if (saving.length > 0) {
-          await saveShapes({ drawingId, shapes: saving });
-        }
-        if (deleting.length > 0) {
-          await deleteShapes({ drawingId, elementIds: deleting });
+        if (isAuthenticated && drawingId && drawingId !== "local") {
+          if (saving.length > 0) {
+            await saveShapesConvex({ drawingId: drawingId as Id<"drawings">, shapes: saving });
+          }
+          if (deleting.length > 0) {
+            await deleteShapesConvex({ drawingId: drawingId as Id<"drawings">, elementIds: deleting });
+          }
+        } else {
+          // Local storage (idb-keyval)
+          const localKey = `voiddraw_shapes_${drawingId || "local"}`;
+          const currentLocalShapes = (await idb.get<Shape[]>(localKey)) || [];
+          
+          let updatedShapes = currentLocalShapes.filter(s => !deleting.includes(s.id));
+          saving.forEach(s => {
+            const idx = updatedShapes.findIndex(us => us.id === s.elementId);
+            if (idx >= 0) updatedShapes[idx] = s.data;
+            else updatedShapes.push(s.data);
+          });
+          
+          await idb.set(localKey, updatedShapes);
         }
       } catch (err) {
         console.error("Failed to sync shapes:", err);
       }
-    }, [drawingId, saveShapes, deleteShapes]);
+    }, [drawingId, isAuthenticated, saveShapesConvex, deleteShapesConvex]);
 
     const queueSync = useCallback(() => {
       if (syncTimeoutRef.current) clearTimeout(syncTimeoutRef.current);
-      syncTimeoutRef.current = setTimeout(syncToConvex, 3000); 
-    }, [syncToConvex]);
+      syncTimeoutRef.current = setTimeout(syncToStorage, 1000); 
+    }, [syncToStorage]);
 
     useEffect(() => {
       const handleBeforeUnload = () => {
-        void syncToConvex();
+        void syncToStorage();
       };
       window.addEventListener("beforeunload", handleBeforeUnload);
       return () => {
         window.removeEventListener("beforeunload", handleBeforeUnload);
-        void syncToConvex();
+        void syncToStorage();
       };
-    }, [syncToConvex]);
+    }, [syncToStorage]);
 
-    // Sync remote shapes to local state
+    // Initial load and sync
     const isFirstLoad = useRef(true);
     useEffect(() => {
-      if (remoteShapes) {
-        const transformed: Shape[] = remoteShapes.map((s) => ({
-          ...s.data,
-          id: s.elementId,
-        }));
-        
-        if (isFirstLoad.current || (pendingSaves.current.size === 0 && pendingDeletes.current.size === 0)) {
-          setShapes(transformed);
+      const loadShapes = async () => {
+        if (isAuthenticated && drawingId && drawingId !== "local") {
+          if (convexShapes) {
+            const transformed: Shape[] = convexShapes.map((s) => ({
+              ...s.data,
+              id: s.elementId,
+            }));
+            
+            if (isFirstLoad.current || (pendingSaves.current.size === 0 && pendingDeletes.current.size === 0)) {
+              setShapes(transformed);
+              if (isFirstLoad.current) {
+                setHistory([transformed]);
+                isFirstLoad.current = false;
+              }
+            }
+          }
+        } else {
+          // Local load
+          const localKey = `voiddraw_shapes_${drawingId || "local"}`;
+          const localShapes = (await idb.get<Shape[]>(localKey)) || [];
+          setShapes(localShapes);
           if (isFirstLoad.current) {
-            setHistory([transformed]);
+            setHistory([localShapes]);
             isFirstLoad.current = false;
           }
         }
-      }
-    }, [remoteShapes]);
+      };
+      
+      void loadShapes();
+    }, [convexShapes, drawingId, isAuthenticated]);
+
+    // Reset first load on drawing change
+    useEffect(() => {
+      isFirstLoad.current = true;
+      setHistoryIndex(0);
+      setHistory([[]]);
+      setShapes([]);
+      pendingSaves.current.clear();
+      pendingDeletes.current.clear();
+    }, [drawingId]);
 
     // Drawing state
     const isDrawing = useRef(false);
@@ -189,7 +233,7 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
         setShapes([]);
         pushHistory([]);
         setSelectedId(null);
-        void syncToConvex(); // Clear is immediate
+        void syncToStorage(); // Clear is immediate
       },
       deleteSelected() {
         if (selectedId) {
@@ -205,18 +249,15 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
         const canvas = canvasEl.current;
         if (!canvas) return;
 
-        // Create a temporary canvas for the export
         const tempCanvas = document.createElement("canvas");
         tempCanvas.width = canvas.width;
         tempCanvas.height = canvas.height;
         const tempCtx = tempCanvas.getContext("2d");
         if (!tempCtx) return;
 
-        // Draw background based on theme
         tempCtx.fillStyle = isDarkMode ? "#2d262e" : "#fdf4f6";
         tempCtx.fillRect(0, 0, tempCanvas.width, tempCanvas.height);
 
-        // Render all shapes
         shapes.forEach(shape => renderShape(tempCtx, shape));
 
         const imgData = tempCanvas.toDataURL("image/png");
@@ -294,7 +335,6 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
 
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-      // Draw grid dots if enabled
       if (preferences.showGrid) {
         ctx.strokeStyle = isDarkMode ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.06)";
         ctx.fillStyle = isDarkMode ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.06)";
@@ -327,7 +367,6 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
 
       shapes.forEach((shape) => renderShape(ctx, shape));
 
-      // Draw selection
       if (selectedId) {
         const shape = shapes.find((s) => s.id === selectedId);
         if (shape) {
@@ -357,14 +396,12 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
       ctx.rotate((shape.rotation * Math.PI) / 180);
       ctx.translate(-cx, -cy);
 
-      // Selection rect
       ctx.strokeStyle = "#fca5a5";
       ctx.lineWidth = 1.5;
       ctx.setLineDash([5, 3]);
       ctx.strokeRect(x - 4, y - 4, width + 8, height + 8);
       ctx.setLineDash([]);
 
-      // Corner handles
       const handles = getHandlePositions(x - 4, y - 4, width + 8, height + 8);
       handles.forEach((h) => {
         ctx.fillStyle = isDark ? "#382d39" : "white";
@@ -376,7 +413,6 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
         ctx.stroke();
       });
 
-      // Rotate handle
       const rotateY = y - 4 - ROTATE_OFFSET;
       ctx.strokeStyle = "#fca5a5";
       ctx.lineWidth = 1.5;
@@ -438,13 +474,11 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
 
       const rpt = rotatePoint(pt);
 
-      // Check rotate handle
       const rotateHandlePos = rotatePoint({ x: cx, y: y - 4 - ROTATE_OFFSET });
       const rdx = rpt.x - rotateHandlePos.x;
       const rdy = rpt.y - rotateHandlePos.y;
       if (Math.sqrt(rdx * rdx + rdy * rdy) < HANDLE_SIZE) return 8;
 
-      // Check corner/edge handles
       const handles = getHandlePositions(x - 4, y - 4, width + 8, height + 8);
       for (let i = 0; i < handles.length; i++) {
         const h = handles[i];
@@ -461,11 +495,8 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
         return;
       }
       let pt = getEventPoint(e);
-      // Don't snap on initial down for select to allow clicking between grid points
-      // but we will snap for drawing
 
       if (activeTool === "select") {
-        // Check if clicking on selected shape's handles
         if (selectedId) {
           const shape = shapes.find((s) => s.id === selectedId);
           if (shape) {
@@ -488,7 +519,6 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
           }
         }
 
-        // Hit test shapes (reverse order for top-most)
         let hit: Shape | null = null;
         for (let i = shapes.length - 1; i >= 0; i--) {
           if (hitTestShape(shapes[i], pt)) {
@@ -510,7 +540,6 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
       }
 
       if (activeTool === "eraser") {
-        // Erase shapes under cursor
         const toRemove = shapes.filter((s) => hitTestShape(s, pt));
         if (toRemove.length > 0) {
           toRemove.forEach(s => pendingDeletes.current.add(s.id));
@@ -533,7 +562,6 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
         return;
       }
 
-      // Drawing tools
       isDrawing.current = true;
       dragMode.current = "draw";
       pt = snapPoint(pt);
@@ -565,9 +593,10 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
       if (activeTool === "eraser" && dragMode.current === "draw") {
         const toRemove = shapes.filter((s) => hitTestShape(s, pt));
         if (toRemove.length > 0) {
-          toRemove.forEach(s => void deleteRemoteShape({ drawingId, elementId: s.id }));
+          toRemove.forEach(s => pendingDeletes.current.add(s.id));
           const newShapes = shapes.filter((s) => !hitTestShape(s, pt));
           setShapes(newShapes);
+          queueSync();
         }
         return;
       }
@@ -587,7 +616,6 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
           const cx = bounds.x + bounds.width / 2;
           const cy = bounds.y + bounds.height / 2;
           let angle = Math.atan2(pt.y - cy, pt.x - cx) * (180 / Math.PI) + 90;
-          // Snap rotation to 15 deg if shift key would be nice, but let's just use raw for now
           setShapes((prev) =>
             prev.map((s) => (s.id === selectedId ? { ...s, rotation: angle } : s))
           );
@@ -603,7 +631,6 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
 
       if (activeTool === "pen") {
         const pen = currentShape.current as PenShape;
-        // Pen drawing: only add point if it's different from the last one
         const lastPt = pen.points[pen.points.length - 1];
         if (lastPt.x !== pt.x || lastPt.y !== pt.y) {
           currentShape.current = { ...pen, points: [...pen.points, pt] };
@@ -626,14 +653,12 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
         currentShape.current = { ...currentShape.current, x2: pt.x, y2: pt.y } as LineShape;
       }
 
-      // Re-render with current shape preview
       const canvas = canvasEl.current;
       if (!canvas) return;
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-      // Grid
       if (preferences.showGrid) {
         ctx.fillStyle = isDarkMode ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.06)";
         const size = preferences.gridSize;
@@ -673,7 +698,6 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
       }
 
       if (currentShape.current) {
-        // Only add if shape has meaningful size
         let valid = true;
         const s = currentShape.current;
         if (s.type === "rect" && (s.width < 3 || s.height < 3)) valid = false;
@@ -769,7 +793,6 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
       return shape;
     }
 
-    // Resize canvas on mount and window resize
     useEffect(() => {
       function resize() {
         const canvas = canvasEl.current;
@@ -778,7 +801,6 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
         const { width, height } = container.getBoundingClientRect();
         canvas.width = width;
         canvas.height = height;
-        // Trigger re-render
         setShapes((s) => [...s]);
       }
       resize();

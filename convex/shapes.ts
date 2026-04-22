@@ -21,12 +21,13 @@ export const saveShape = mutation({
   },
   handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
+    if (!userId) throw new Error("Unauthorized: Must be logged in to save shapes");
+
     const drawing = await ctx.db.get(args.drawingId);
     if (!drawing) throw new Error("Drawing not found");
 
-    // Basic auth check: if ownerId is set, only that user can update
-    if (drawing.ownerId && drawing.ownerId !== userId) {
-      throw new Error("Unauthorized to update this drawing");
+    if (drawing.ownerId !== userId) {
+      throw new Error("Unauthorized: You do not own this drawing");
     }
 
     const existing = await ctx.db
@@ -66,11 +67,13 @@ export const saveShapes = mutation({
   },
   handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
+    if (!userId) throw new Error("Unauthorized: Must be logged in to save shapes");
+
     const drawing = await ctx.db.get(args.drawingId);
     if (!drawing) throw new Error("Drawing not found");
 
-    if (drawing.ownerId && drawing.ownerId !== userId) {
-      throw new Error("Unauthorized to update this drawing");
+    if (drawing.ownerId !== userId) {
+      throw new Error("Unauthorized: You do not own this drawing");
     }
 
     const results = [];
@@ -109,11 +112,13 @@ export const deleteShapes = mutation({
   },
   handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
+    if (!userId) throw new Error("Unauthorized: Must be logged in to delete shapes");
+
     const drawing = await ctx.db.get(args.drawingId);
     if (!drawing) throw new Error("Drawing not found");
 
-    if (drawing.ownerId && drawing.ownerId !== userId) {
-      throw new Error("Unauthorized to delete shapes in this drawing");
+    if (drawing.ownerId !== userId) {
+      throw new Error("Unauthorized: You do not own this drawing");
     }
 
     for (const elementId of args.elementIds) {
@@ -138,11 +143,13 @@ export const deleteShape = mutation({
   },
   handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
+    if (!userId) throw new Error("Unauthorized: Must be logged in to delete shapes");
+
     const drawing = await ctx.db.get(args.drawingId);
     if (!drawing) throw new Error("Drawing not found");
 
-    if (drawing.ownerId && drawing.ownerId !== userId) {
-      throw new Error("Unauthorized to delete shapes in this drawing");
+    if (drawing.ownerId !== userId) {
+      throw new Error("Unauthorized: You do not own this drawing");
     }
 
     const existing = await ctx.db
@@ -162,11 +169,13 @@ export const clearShapes = mutation({
   args: { drawingId: v.id("drawings") },
   handler: async (ctx, args) => {
     const userId = await getAuthUserId(ctx);
+    if (!userId) throw new Error("Unauthorized: Must be logged in to clear shapes");
+
     const drawing = await ctx.db.get(args.drawingId);
     if (!drawing) throw new Error("Drawing not found");
 
-    if (drawing.ownerId && drawing.ownerId !== userId) {
-      throw new Error("Unauthorized to clear shapes in this drawing");
+    if (drawing.ownerId !== userId) {
+      throw new Error("Unauthorized: You do not own this drawing");
     }
 
     const shapes = await ctx.db

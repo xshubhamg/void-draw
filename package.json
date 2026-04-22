@@ -16,6 +16,7 @@
     "clsx": "^2.1.1",
     "convex": "^1.31.2",
     "framer-motion": "^12.38.0",
+    "idb-keyval": "^6.2.2",
     "jspdf": "^4.2.1",
     "react": "^19.2.1",
     "react-dom": "^19.2.1",
