@@ -12,7 +12,7 @@ import {
   Selection
 } from "@phosphor-icons/react";
 import { Tool, Color, StrokeWidth, StrokeStyle } from "./types";
-import { motion, AnimatePresence } from "framer-motion";
+import { m, AnimatePresence } from "framer-motion";
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
 
@@ -60,7 +60,7 @@ export function Toolbar({
   return (
     <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex flex-col items-center gap-3 z-20 w-auto max-w-[95vw]">
       {/* Main Tools */}
-      <motion.div 
+      <m.div 
         initial={{ y: 20, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
         transition={{ delay: 0.1, duration: 0.4 }}
@@ -98,10 +98,10 @@ export function Toolbar({
         >
           <Trash size={20} weight="bold" />
         </button>
-      </motion.div>
+      </m.div>
 
       {/* Properties Bar */}
-      <motion.div 
+      <m.div 
         initial={{ y: 20, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
         transition={{ delay: 0.2, duration: 0.4 }}
@@ -173,7 +173,7 @@ export function Toolbar({
             );
           })}
         </div>
-      </motion.div>
+      </m.div>
     </div>
   );
 }

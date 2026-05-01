@@ -12,12 +12,12 @@ export function SignInForm() {
     <div className="w-full">
       <form
         className="flex flex-col gap-form-field"
-        onSubmit={(e) => {
-          e.preventDefault();
+        action={async (formData: FormData) => {
           setSubmitting(true);
-          const formData = new FormData(e.target as HTMLFormElement);
           formData.set("flow", flow);
-          void signIn("password", formData).catch((error) => {
+          try {
+            await signIn("password", formData);
+          } catch (error: any) {
             let toastTitle = "";
             if (error.message.includes("Invalid password")) {
               toastTitle = "Invalid password. Please try again.";
@@ -29,7 +29,7 @@ export function SignInForm() {
             }
             toast.error(toastTitle);
             setSubmitting(false);
-          });
+          }
         }}
       >
         <input

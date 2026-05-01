@@ -1,5 +1,4 @@
 import {
-  forwardRef,
   useImperativeHandle,
   useRef,
   useState,
@@ -15,6 +14,7 @@ import { useQuery, useMutation, useConvexAuth } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import { Id } from "../../convex/_generated/dataModel";
 import * as idb from "idb-keyval";
+import { CanvasState, CanvasAction } from "./canvasReducer";
 
 export interface CanvasRef {
   undo: () => void;
@@ -30,9 +30,11 @@ interface CanvasProps {
   activeColor: string;
   activeStrokeWidth: number;
   activeStrokeStyle: StrokeStyle;
-  onHistoryChange: (canUndo: boolean, canRedo: boolean) => void;
   isDarkMode: boolean;
   preferences: UserPreferences;
+  canvasState: CanvasState;
+  dispatch: React.Dispatch<CanvasAction>;
+  ref?: React.Ref<CanvasRef>;
 }
 
 type DragMode = "none" | "move" | "resize" | "rotate" | "draw";
@@ -44,8 +46,18 @@ function genId() {
   return Math.random().toString(36).slice(2, 10);
 }
 
-export const Canvas = forwardRef<CanvasRef, CanvasProps>(
-  ({ drawingId, activeTool, activeColor, activeStrokeWidth, activeStrokeStyle, onHistoryChange, isDarkMode, preferences }, ref) => {
+export function Canvas({
+  drawingId,
+  activeTool,
+  activeColor,
+  activeStrokeWidth,
+  activeStrokeStyle,
+  isDarkMode,
+  preferences,
+  canvasState,
+  dispatch,
+  ref,
+}: CanvasProps) {
     const canvasEl = useRef<HTMLCanvasElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
     const { isAuthenticated } = useConvexAuth();
@@ -58,14 +70,12 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
     const saveShapesConvex = useMutation(api.shapes.saveShapes);
     const deleteShapesConvex = useMutation(api.shapes.deleteShapes);
 
-    // Local state for immediate feedback and history
-    const [shapes, setShapes] = useState<Shape[]>([]);
-    const [history, setHistory] = useState<Shape[][]>([[]]);
-    const [historyIndex, setHistoryIndex] = useState(0);
-    const [selectedId, setSelectedId] = useState<string | null>(null);
+    const { shapes, history, historyIndex, selectedId } = canvasState;
+
     const [editingTextId, setEditingTextId] = useState<string | null>(null);
     const [textInput, setTextInput] = useState("");
     const [textPos, setTextPos] = useState<Point>({ x: 0, y: 0 });
+    const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
     const textInputRef = useRef<HTMLInputElement>(null);
 
     // Syncing logic refs
@@ -145,10 +155,11 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
             }));
             
             if (isFirstLoad.current || (pendingSaves.current.size === 0 && pendingDeletes.current.size === 0)) {
-              setShapes(transformed);
               if (isFirstLoad.current) {
-                setHistory([transformed]);
+                dispatch({ type: "RESET", shapes: transformed, history: [transformed], historyIndex: 0 });
                 isFirstLoad.current = false;
+              } else {
+                dispatch({ type: "SET_SHAPES", shapes: transformed });
               }
             }
           }
@@ -156,10 +167,11 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
           // Local load
           const localKey = `voiddraw_shapes_${drawingId || "local"}`;
           const localShapes = (await idb.get<Shape[]>(localKey)) || [];
-          setShapes(localShapes);
           if (isFirstLoad.current) {
-            setHistory([localShapes]);
+            dispatch({ type: "RESET", shapes: localShapes, history: [localShapes], historyIndex: 0 });
             isFirstLoad.current = false;
+          } else {
+            dispatch({ type: "SET_SHAPES", shapes: localShapes });
           }
         }
       };
@@ -170,9 +182,7 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
     // Reset first load on drawing change
     useEffect(() => {
       isFirstLoad.current = true;
-      setHistoryIndex(0);
-      setHistory([[]]);
-      setShapes([]);
+      dispatch({ type: "RESET" });
       pendingSaves.current.clear();
       pendingDeletes.current.clear();
     }, [drawingId]);
@@ -185,27 +195,10 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
     const currentShape = useRef<Shape | null>(null);
     const resizeHandle = useRef<number>(-1);
 
-    const pushHistory = useCallback((newShapes: Shape[]) => {
-      setHistory((prev) => {
-        const next = prev.slice(0, historyIndex + 1);
-        next.push(newShapes);
-        return next;
-      });
-      setHistoryIndex((i) => i + 1);
-    }, [historyIndex]);
-
-    useEffect(() => {
-      onHistoryChange(historyIndex > 0, historyIndex < history.length - 1);
-    }, [historyIndex, history.length, onHistoryChange]);
-
     useImperativeHandle(ref, () => ({
       undo() {
         if (historyIndex > 0) {
-          const newIndex = historyIndex - 1;
-          const undoShapes = history[newIndex];
-          setHistoryIndex(newIndex);
-          setShapes(undoShapes);
-          setSelectedId(null);
+          const undoShapes = history[historyIndex - 1];
           
           undoShapes.forEach(s => pendingSaves.current.set(s.id, s));
           const currentIds = new Set(shapes.map(s => s.id));
@@ -213,35 +206,29 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
           currentIds.forEach(id => {
             if (!undoIds.has(id)) pendingDeletes.current.add(id);
           });
+          
+          dispatch({ type: "UNDO" });
           queueSync();
         }
       },
       redo() {
         if (historyIndex < history.length - 1) {
-          const newIndex = historyIndex + 1;
-          const redoShapes = history[newIndex];
-          setHistoryIndex(newIndex);
-          setShapes(redoShapes);
-          setSelectedId(null);
-          
+          const redoShapes = history[historyIndex + 1];
           redoShapes.forEach(s => pendingSaves.current.set(s.id, s));
+          
+          dispatch({ type: "REDO" });
           queueSync();
         }
       },
       clear() {
         shapes.forEach(s => pendingDeletes.current.add(s.id));
-        setShapes([]);
-        pushHistory([]);
-        setSelectedId(null);
+        dispatch({ type: "CLEAR" });
         void syncToStorage(); // Clear is immediate
       },
       deleteSelected() {
         if (selectedId) {
           pendingDeletes.current.add(selectedId);
-          const newShapes = shapes.filter((s) => s.id !== selectedId);
-          setShapes(newShapes);
-          pushHistory(newShapes);
-          setSelectedId(null);
+          dispatch({ type: "DELETE_SELECTED" });
           queueSync();
         }
       },
@@ -282,54 +269,56 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
         if ((e.ctrlKey || e.metaKey) && e.key === "z") {
           e.preventDefault();
           if (historyIndex > 0) {
-            const newIndex = historyIndex - 1;
-            const undoShapes = history[newIndex];
-            setHistoryIndex(newIndex);
-            setShapes(undoShapes);
-            setSelectedId(null);
-            
+            const undoShapes = history[historyIndex - 1];
             undoShapes.forEach(s => pendingSaves.current.set(s.id, s));
             const currentIds = new Set(shapes.map(s => s.id));
             const undoIds = new Set(undoShapes.map(s => s.id));
             currentIds.forEach(id => {
               if (!undoIds.has(id)) pendingDeletes.current.add(id);
             });
+            dispatch({ type: "UNDO" });
             queueSync();
           }
         }
         if ((e.ctrlKey || e.metaKey) && (e.key === "y" || (e.shiftKey && e.key === "z"))) {
           e.preventDefault();
           if (historyIndex < history.length - 1) {
-            const newIndex = historyIndex + 1;
-            const redoShapes = history[newIndex];
-            setHistoryIndex(newIndex);
-            setShapes(redoShapes);
-            setSelectedId(null);
-            
+            const redoShapes = history[historyIndex + 1];
             redoShapes.forEach(s => pendingSaves.current.set(s.id, s));
+            dispatch({ type: "REDO" });
             queueSync();
           }
         }
         if ((e.key === "Delete" || e.key === "Backspace") && selectedId) {
           pendingDeletes.current.add(selectedId);
-          const newShapes = shapes.filter((s) => s.id !== selectedId);
-          setShapes(newShapes);
-          pushHistory(newShapes);
-          setSelectedId(null);
+          dispatch({ type: "DELETE_SELECTED" });
           queueSync();
         }
         if (e.key === "Escape") {
-          setSelectedId(null);
+          dispatch({ type: "SELECT", id: null });
         }
       };
       window.addEventListener("keydown", handler);
       return () => window.removeEventListener("keydown", handler);
-    }, [historyIndex, history, selectedId, shapes, pushHistory, editingTextId, drawingId, queueSync]);
+    }, [historyIndex, history, selectedId, shapes, editingTextId, drawingId, queueSync]);
+
+    useEffect(() => {
+      function handleResize() {
+        const container = containerRef.current;
+        if (!container) return;
+        const { width, height } = container.getBoundingClientRect();
+        setDimensions({ width, height });
+      }
+      handleResize();
+      window.addEventListener("resize", handleResize);
+      return () => window.removeEventListener("resize", handleResize);
+    }, []);
 
     // Render
     useEffect(() => {
       const canvas = canvasEl.current;
-      if (!canvas) return;
+      if (!canvas || dimensions.width === 0) return;
+      
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
 
@@ -373,7 +362,7 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
           drawSelection(ctx, shape, isDarkMode);
         }
       }
-    }, [shapes, selectedId, isDarkMode, preferences.showGrid, preferences.gridSize, preferences.backgroundPattern]);
+    }, [shapes, selectedId, isDarkMode, preferences.showGrid, preferences.gridSize, preferences.backgroundPattern, dimensions]);
 
     function snap(val: number): number {
       if (!preferences.snapToGrid) return val;
@@ -528,13 +517,13 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
         }
 
         if (hit) {
-          setSelectedId(hit.id);
+          dispatch({ type: "SELECT", id: hit.id });
           dragMode.current = "move";
           dragStart.current = pt;
           dragShapeStart.current = JSON.parse(JSON.stringify(hit));
           isDrawing.current = true;
         } else {
-          setSelectedId(null);
+          dispatch({ type: "SELECT", id: null });
         }
         return;
       }
@@ -544,8 +533,7 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
         if (toRemove.length > 0) {
           toRemove.forEach(s => pendingDeletes.current.add(s.id));
           const newShapes = shapes.filter((s) => !hitTestShape(s, pt));
-          setShapes(newShapes);
-          pushHistory(newShapes);
+          dispatch({ type: "PUSH_HISTORY", shapes: newShapes });
           queueSync();
         }
         isDrawing.current = true;
@@ -595,7 +583,7 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
         if (toRemove.length > 0) {
           toRemove.forEach(s => pendingDeletes.current.add(s.id));
           const newShapes = shapes.filter((s) => !hitTestShape(s, pt));
-          setShapes(newShapes);
+          dispatch({ type: "SET_SHAPES", shapes: newShapes });
           queueSync();
         }
         return;
@@ -609,19 +597,17 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
           const dx = snap(pt.x - dragStart.current.x);
           const dy = snap(pt.y - dragStart.current.y);
           const moved = moveShape(dragShapeStart.current, dx, dy);
-          setShapes((prev) => prev.map((s) => (s.id === selectedId ? moved : s)));
+          dispatch({ type: "SET_SHAPES", shapes: shapes.map((s) => (s.id === selectedId ? moved : s)) });
         } else if (dragMode.current === "rotate") {
           const bounds = getShapeBounds(shape);
           if (!bounds) return;
           const cx = bounds.x + bounds.width / 2;
           const cy = bounds.y + bounds.height / 2;
           let angle = Math.atan2(pt.y - cy, pt.x - cx) * (180 / Math.PI) + 90;
-          setShapes((prev) =>
-            prev.map((s) => (s.id === selectedId ? { ...s, rotation: angle } : s))
-          );
+          dispatch({ type: "SET_SHAPES", shapes: shapes.map((s) => (s.id === selectedId ? { ...s, rotation: angle } : s)) });
         } else if (dragMode.current === "resize") {
           const resized = resizeShape(dragShapeStart.current, resizeHandle.current, dragStart.current, pt);
-          if (resized) setShapes((prev) => prev.map((s) => (s.id === selectedId ? resized : s)));
+          if (resized) dispatch({ type: "SET_SHAPES", shapes: shapes.map((s) => (s.id === selectedId ? resized : s)) });
         }
         return;
       }
@@ -691,7 +677,7 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
             pendingSaves.current.set(shape.id, shape);
             queueSync();
           }
-          pushHistory([...shapes]);
+          dispatch({ type: "PUSH_HISTORY", shapes: [...shapes] });
         }
         dragMode.current = "none";
         return;
@@ -712,8 +698,7 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
         if (valid) {
           pendingSaves.current.set(s.id, s);
           const newShapes = [...shapes, currentShape.current];
-          setShapes(newShapes);
-          pushHistory(newShapes);
+          dispatch({ type: "PUSH_HISTORY", shapes: newShapes });
           queueSync();
         }
         currentShape.current = null;
@@ -738,8 +723,7 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
         };
         pendingSaves.current.set(newShape.id, newShape);
         const newShapes = [...shapes, newShape];
-        setShapes(newShapes);
-        pushHistory(newShapes);
+        dispatch({ type: "PUSH_HISTORY", shapes: newShapes });
         queueSync();
       }
       setEditingTextId(null);
@@ -793,21 +777,6 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
       return shape;
     }
 
-    useEffect(() => {
-      function resize() {
-        const canvas = canvasEl.current;
-        const container = containerRef.current;
-        if (!canvas || !container) return;
-        const { width, height } = container.getBoundingClientRect();
-        canvas.width = width;
-        canvas.height = height;
-        setShapes((s) => [...s]);
-      }
-      resize();
-      window.addEventListener("resize", resize);
-      return () => window.removeEventListener("resize", resize);
-    }, []);
-
     const cursor =
       activeTool === "pen" ? "crosshair"
       : activeTool === "eraser" ? "cell"
@@ -819,6 +788,8 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
       <div ref={containerRef} className="w-full h-full relative">
         <canvas
           ref={canvasEl}
+          width={dimensions.width}
+          height={dimensions.height}
           style={{ cursor, touchAction: "none" }}
           className="absolute inset-0 w-full h-full"
           onMouseDown={onPointerDown}
@@ -839,20 +810,13 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
               if (e.key === "Escape") { setEditingTextId(null); setTextInput(""); }
             }}
             onBlur={commitText}
+            className="canvas-text-input"
             style={{
-              position: "absolute",
               left: textPos.x,
               top: textPos.y - 10,
               fontSize: 18 + activeStrokeWidth * 1.5,
               color: activeColor,
-              background: "transparent",
-              border: "none",
-              outline: "2px dashed #4F46E5",
-              outlineOffset: "4px",
-              borderRadius: "2px",
               fontFamily: "Inter var, sans-serif",
-              minWidth: 120,
-              padding: "2px 4px",
             }}
             placeholder="Type here…"
           />
@@ -860,4 +824,3 @@ export const Canvas = forwardRef<CanvasRef, CanvasProps>(
       </div>
     );
   }
-);

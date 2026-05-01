@@ -8,9 +8,10 @@ import {
   PencilSimple, 
   Check, 
   Calendar,
-  ImageSquare
+  ImageSquare,
+  FolderOpen
 } from "@phosphor-icons/react";
-import { motion, AnimatePresence } from "framer-motion";
+import { m, AnimatePresence } from "framer-motion";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -28,13 +29,19 @@ const DEFAULT_PREFERENCES = {
   defaultStrokeStyle: "solid",
   backgroundPattern: "dots",
   autoSave: true,
-};
+  theme: "dark",
+} as const;
 
 export function Dashboard({ onClose, onSelect, currentId }: DashboardProps) {
   const drawings = useQuery(api.drawings.getDrawings);
   const createDrawing = useMutation(api.drawings.createDrawing);
   const deleteDrawing = useMutation(api.drawings.deleteDrawing);
   const [isCreating, setIsCreating] = useState(false);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   const handleCreate = async () => {
     setIsCreating(true);
@@ -68,14 +75,14 @@ export function Dashboard({ onClose, onSelect, currentId }: DashboardProps) {
 
   return (
     <div className="fixed inset-0 flex items-center justify-center z-50 p-4">
-      <motion.div
+      <m.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         onClick={onClose}
         className="absolute inset-0 bg-black/40 backdrop-blur-sm"
       />
-      <motion.div
+      <m.div
         initial={{ scale: 0.9, opacity: 0, y: 20 }}
         animate={{ scale: 1, opacity: 1, y: 0 }}
         exit={{ scale: 0.9, opacity: 0, y: 20 }}
@@ -110,8 +117,8 @@ export function Dashboard({ onClose, onSelect, currentId }: DashboardProps) {
         <div className="flex-1 overflow-y-auto p-6">
           {!drawings ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
-              {[1, 2, 3].map((i) => (
-                <div key={i} className="h-40 rounded-2xl bg-canvas/50 animate-pulse border border-border-subtle" />
+              {["skeleton-1", "skeleton-2", "skeleton-3"].map((id) => (
+                <div key={id} className="h-40 rounded-2xl bg-canvas/50 animate-pulse border border-border-subtle" />
               ))}
             </div>
           ) : drawings.length === 0 ? (
@@ -125,7 +132,15 @@ export function Dashboard({ onClose, onSelect, currentId }: DashboardProps) {
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
               <div 
+                role="button"
+                tabIndex={0}
                 onClick={() => onSelect("local")}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onSelect("local");
+                  }
+                }}
                 className={`group relative h-40 rounded-2xl border-2 transition-all cursor-pointer overflow-hidden flex flex-col p-4 ${
                   currentId === "local" 
                     ? 'border-primary bg-primary/5 shadow-md' 
@@ -151,7 +166,15 @@ export function Dashboard({ onClose, onSelect, currentId }: DashboardProps) {
               {drawings.map((drawing) => (
                 <div 
                   key={drawing._id}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => onSelect(drawing._id)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      onSelect(drawing._id);
+                    }
+                  }}
                   className={`group relative h-40 rounded-2xl border-2 transition-all cursor-pointer overflow-hidden flex flex-col p-4 ${
                     currentId === drawing._id 
                       ? 'border-primary bg-primary/5 shadow-md' 
@@ -163,8 +186,8 @@ export function Dashboard({ onClose, onSelect, currentId }: DashboardProps) {
                   </div>
                   <div>
                     <h4 className="font-bold text-sm truncate">{drawing.name}</h4>
-                    <p className="text-[10px] text-text-muted flex items-center gap-1 mt-1">
-                      <Calendar size={12} /> {new Date(drawing._creationTime).toLocaleDateString()}
+                    <p className="text-[10px] text-text-muted flex items-center gap-1 mt-1" suppressHydrationWarning>
+                      <Calendar size={12} /> {mounted ? new Date(drawing._creationTime).toLocaleDateString() : ""}
                     </p>
                   </div>
                   
@@ -185,10 +208,7 @@ export function Dashboard({ onClose, onSelect, currentId }: DashboardProps) {
             </div>
           )}
         </div>
-      </motion.div>
+      </m.div>
     </div>
   );
 }
-
-// Helper to import FolderOpen which was used but maybe not imported in the scope
-import { FolderOpen } from "@phosphor-icons/react";

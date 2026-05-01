@@ -18,7 +18,7 @@ export interface Point {
 export type ShapeType = "pen" | "rect" | "ellipse" | "line" | "text";
 export type StrokeStyle = "solid" | "dashed" | "dotted";
 
-export interface BaseShape {
+interface BaseShape {
   id: string;
   type: ShapeType;
   color: string;
@@ -67,15 +67,9 @@ export interface TextShape extends BaseShape {
 
 export type Shape = PenShape | RectShape | EllipseShape | LineShape | TextShape;
 
-export interface SelectionBox {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
 export type FontStyle = "sans" | "serif" | "mono" | "handwritten";
 export type BackgroundPattern = "dots" | "lines" | "none";
+export type Theme = "dark" | "light";
 
 export interface UserPreferences {
   showGrid: boolean;
@@ -85,10 +79,5 @@ export interface UserPreferences {
   defaultStrokeStyle: StrokeStyle;
   backgroundPattern: BackgroundPattern;
   autoSave: boolean;
-}
-
-export interface ProjectMetadata {
-  name: string;
-  createdAt: number;
-  updatedAt: number;
+  theme?: Theme;
 }
