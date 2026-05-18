@@ -1,122 +1,127 @@
-# 🌌 Void Draw
+# Void Draw
 
-A high-performance, real-time collaborative drawing application built with **React 19**, **Convex**, and **Tailwind CSS 4**. Draw, collaborate, and export your ideas seamlessly.
+Void Draw is a high-performance, real-time collaborative drawing application built with React, Convex, and Tailwind CSS.
 
-![Void Draw Hero Screenshot](assets/voiddraw-2.png)
-*The modern, minimalist drawing interface with real-time sync.*
+![Void Draw Interface](assets/voiddraw-2.png)
 
-## ✨ Features
+## Overview
 
-- **🚀 Real-time Collaboration:** Powered by Convex, every stroke and shape is synchronized instantly across all connected clients.
-- **🎨 Advanced Canvas Engine:** Custom canvas implementation supporting various shapes, freehand drawing, and complex elements.
-- **🔳 Smart Grid System:** Adjustable grid sizes, "Snap to Grid" functionality, and toggleable visibility for precision.
-- **🔐 Seamless Authentication:** Built-in support for Anonymous and OAuth sessions via Convex Auth.
-- **📄 PDF Export:** Save your masterpieces directly to high-quality PDF files using `jspdf`.
-- **🌙 Modern UI/UX:** A sleek, dark-themed interface built with Tailwind CSS 4, Phosphor Icons, and Framer Motion for smooth transitions.
-- **🛠️ Persistent Preferences:** Your grid settings, font choices, and drawing styles are saved per drawing.
+Void Draw provides a modern canvas experience for individual work and collaborative sessions. It includes a custom rendering engine, real-time synchronization, authentication support, and export tools.
 
-## 🛠️ Tech Stack
+## Key Features
+
+- Real-time collaboration with instant synchronization across connected clients.
+- Advanced canvas tools for freehand drawing, geometric shapes, and styled elements.
+- Configurable grid system with adjustable size, visibility toggle, and snap-to-grid support.
+- Authentication with anonymous and OAuth sessions via Convex Auth.
+- PDF export using `jspdf`.
+- Persistent drawing preferences (for example, grid settings and styling options).
+
+## Technology Stack
 
 ### Frontend
-- **Framework:** [React 19](https://react.dev/) (Vite)
-- **Styling:** [Tailwind CSS 4.0](https://tailwindcss.com/)
-- **Animations:** [Framer Motion](https://www.framer.com/motion/)
-- **Icons:** [Phosphor Icons](https://phosphoricons.com/)
-- **State Management:** Convex React Hooks
+
+- React 19 (Vite)
+- Tailwind CSS 4
+- Framer Motion
+- Phosphor Icons
+- Convex React Hooks
 
 ### Backend
-- **Database & Serverless:** [Convex](https://convex.dev/)
-- **Authentication:** [Convex Auth](https://auth.convex.dev/)
-- **Language:** TypeScript
 
----
+- Convex
+- Convex Auth
 
-## 📸 Screenshots
+## Languages
 
-| Clean Workspace | Creative Tools |
+- TypeScript
+- CSS
+- HTML
+
+## Screenshots
+
+| Workspace | Tools |
 | :---: | :---: |
-| ![Workspace Screenshot](assets/voiddraw-1.png) | ![Creative Screenshot](assets/voiddraw-2.png) |
-| *Minimalist interface for focused drawing* | *Rich set of shapes, styles, and freehand tools* |
+| ![Workspace](assets/voiddraw-1.png) | ![Tools](assets/voiddraw-2.png) |
 
----
-
-## 🚀 Getting Started
+## Getting Started
 
 ### Prerequisites
-- [Bun](https://bun.sh/) (Recommended) or Node.js
-- [Convex Account](https://dashboard.convex.dev/)
+
+- Bun (recommended) or Node.js
+- Convex account
 
 ### Installation
 
-1. **Clone the repository:**
-   ```bash
-   git clone https://github.com/your-username/void-draw.git
-   cd void-draw
-   ```
+1. Clone the repository:
 
-2. **Install dependencies:**
-   ```bash
-   bun install
-   ```
+```bash
+git clone https://github.com/your-username/void-draw.git
+cd void-draw
+```
 
-3. **Initialize Convex:**
-   ```bash
-   bun x convex dev
-   ```
-   *This will prompt you to log in and create a new project. It will also generate your `.env.local` file.*
+2. Install dependencies:
 
-4. **Start the development server:**
-   ```bash
-   bun dev
-   ```
+```bash
+bun install
+```
 
-The application will be available at `http://localhost:5173`.
+3. Initialize Convex:
 
-## ⚙️ Environment Variables
+```bash
+bun x convex dev
+```
 
-Ensure your `.env.local` (created by `convex dev`) contains:
+This command guides you through login and project setup, and generates `.env.local`.
+
+4. Start the development server:
+
+```bash
+bun dev
+```
+
+Application URL: `http://localhost:5173`
+
+## Environment Variables
+
+Ensure `.env.local` includes:
 
 ```env
 CONVEX_DEPLOYMENT=your_deployment_name
 VITE_CONVEX_URL=your_convex_url
 ```
 
-For Auth configuration, refer to `convex/auth.config.ts`.
+For authentication settings, see `convex/auth.config.ts`.
 
-## 📂 Project Structure
+## Project Structure
 
 ```text
-├── convex/             # Backend: Schema, mutations, and queries
-│   ├── auth.ts         # Authentication configuration
-│   ├── schema.ts       # Database table definitions
-│   └── drawings.ts     # Drawing-related server logic
+├── convex/             # Backend schema, queries, and mutations
+│   ├── auth.ts
+│   ├── schema.ts
+│   └── drawings.ts
 ├── src/
 │   ├── canvas/         # Canvas engine and drawing components
-│   │   ├── Canvas.tsx  # Main drawing area
-│   │   └── Toolbar.tsx # Tool selection and settings
-│   ├── lib/            # Utility functions (Tailwind merge, etc.)
-│   └── App.tsx         # Root application component
+│   │   ├── Canvas.tsx
+│   │   └── Toolbar.tsx
+│   ├── lib/            # Shared utilities
+│   └── App.tsx
 ├── public/             # Static assets
-└── tailwind.config.js  # Tailwind CSS configuration
+└── tailwind.config.js
 ```
 
-## 🚢 Deployment
+## Deployment
 
-### 1. Backend (Convex)
-Configure your production environment in the [Convex Dashboard](https://dashboard.convex.dev/).
+### Convex (Backend)
 
-### 2. Frontend (Vercel)
-The easiest way to deploy is using the Vercel integration:
-1. Push your code to GitHub.
-2. Connect your repository to Vercel.
-3. Add your `VITE_CONVEX_URL` environment variable.
+Configure your production deployment in the Convex Dashboard.
 
----
+### Vercel (Frontend)
 
-## 📜 License
+1. Push the repository to GitHub.
+2. Import the repository into Vercel.
+3. Set `VITE_CONVEX_URL` in Vercel environment variables.
 
-Distributed under the MIT License. See `LICENSE` for more information.
+## License
 
----
-
-**Built with ❤️ using Convex and React.**
+Distributed under the MIT License. See `LICENSE` for details.
