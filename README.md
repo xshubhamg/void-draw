@@ -93,6 +93,24 @@ VITE_CONVEX_URL=your_convex_url
 
 For authentication settings, see `convex/auth.config.ts`.
 
+## Testing & Benchmarks
+
+```bash
+bun test              # geometry and reducer unit tests (fast)
+bun test bench        # performance regression suite (~15-20s)
+bun run bench         # full benchmark run vs the committed baseline
+bun run bench:update  # re-record bench/baseline.json
+```
+
+Geometry tests cover bounds and hit-testing for every shape type, degenerate
+input, large freehand strokes, padding, and rotation invariance. The benchmark
+suite measures the canvas hot paths (`getShapeBounds`, `hitTestShape`,
+`renderShape`, and history operations) with a repeatable, machine-normalised
+harness, and fails when a hot path regresses.
+
+See [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for methodology, measured
+optimization results, and regression thresholds.
+
 ## Project Structure
 
 ```text
@@ -100,6 +118,14 @@ For authentication settings, see `convex/auth.config.ts`.
 │   ├── auth.ts
 │   ├── schema.ts
 │   └── drawings.ts
+├── bench/              # Benchmarks and performance regression tests
+│   ├── harness.ts
+│   ├── cases.ts
+│   ├── geometry.bench.ts
+│   ├── baseline.json
+│   └── perf.test.ts
+├── docs/               # Architecture and performance notes
+│   └── PERFORMANCE.md
 ├── src/
 │   ├── canvas/         # Canvas engine and drawing components
 │   │   ├── Canvas.tsx
