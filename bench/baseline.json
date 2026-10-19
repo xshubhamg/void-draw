@@ -1,0 +1,107 @@
+{
+  "version": 1,
+  "generatedAt": "2026-10-19T00:17:00.097Z",
+  "runtime": "bun 1.4.3",
+  "profile": "full",
+  "options": {
+    "samples": 25,
+    "warmupMs": 200,
+    "roundMs": 5
+  },
+  "tolerance": 0.5,
+  "calibrationHz": 181168.49521447692,
+  "cases": {
+    "getShapeBounds/pen/n=100": {
+      "hz": 5142360.04703763,
+      "normalized": 28.384405583044835
+    },
+    "getShapeBounds/pen/n=1_000": {
+      "hz": 581243.5528617424,
+      "normalized": 3.208303696366387
+    },
+    "getShapeBounds/pen/n=10_000": {
+      "hz": 60217.65876065904,
+      "normalized": 0.3323848260116648
+    },
+    "getShapeBounds/rect": {
+      "hz": 51278719.362402715,
+      "normalized": 283.0443521744563
+    },
+    "getShapeBounds/ellipse": {
+      "hz": 50405127.70546671,
+      "normalized": 278.2223677786496
+    },
+    "getShapeBounds/line": {
+      "hz": 44443182.63488519,
+      "normalized": 245.31407948314072
+    },
+    "getShapeBounds/text": {
+      "hz": 46626368.551274784,
+      "normalized": 257.36466208474053
+    },
+    "getShapeBounds/mixed/100": {
+      "hz": 193054.932497737,
+      "normalized": 1.0656098471712108
+    },
+    "reference/getShapeBounds/pen/n=100": {
+      "hz": 447654.5715047023,
+      "normalized": 2.470929456993861
+    },
+    "reference/getShapeBounds/pen/n=1_000": {
+      "hz": 42342.85917485046,
+      "normalized": 0.2337208747289242
+    },
+    "reference/getShapeBounds/pen/n=10_000": {
+      "hz": 4368.242874303478,
+      "normalized": 0.02411149283506561
+    },
+    "hitTestShape/pen/n=1_000": {
+      "hz": 44293.41846965198,
+      "normalized": 0.2444874227012543
+    },
+    "hitTestShape/rect": {
+      "hz": 19800729.893353265,
+      "normalized": 109.29455405539525
+    },
+    "hitTestShape/rect/rotation=45": {
+      "hz": 20672547.92193111,
+      "normalized": 114.1067485130781
+    },
+    "hitTestShape/ellipse": {
+      "hz": 22021448.903118744,
+      "normalized": 121.55230895442709
+    },
+    "hitTestShape/line": {
+      "hz": 16162422.877887364,
+      "normalized": 89.21210533185379
+    },
+    "hitTestShape/text": {
+      "hz": 21533617.962173726,
+      "normalized": 118.85961704699861
+    },
+    "hitTestShape/mixed/100": {
+      "hz": 61063.20998173459,
+      "normalized": 0.33705203495477903
+    },
+    "renderShape/pen/n=1_000": {
+      "hz": 263282.86716817116,
+      "normalized": 1.4532486283361954
+    },
+    "renderShape/mixed/5": {
+      "hz": 1620370.9264651488,
+      "normalized": 8.9439994770993
+    },
+    "canvasReducer/PUSH_HISTORY/n=1_000": {
+      "hz": 19310233.111077014,
+      "normalized": 106.58714744093078
+    },
+    "canvasReducer/UNDO/n=1_000": {
+      "hz": 30154260.972782116,
+      "normalized": 166.44318283421129
+    },
+    "canvasReducer/DELETE_SELECTED/n=1_000": {
+      "hz": 105098.70421559199,
+      "normalized": 0.5801157871912032
+    }
+  }
+}

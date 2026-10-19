@@ -8,6 +8,11 @@
     "dev:frontend": "vite --open",
     "dev:backend": "convex dev",
     "build": "vite build",
+    "test": "bun test src",
+    "test:perf": "bun test bench",
+    "bench": "bun run bench/geometry.bench.ts",
+    "bench:update": "bun run bench/geometry.bench.ts --update",
+    "bench:quick": "bun run bench/geometry.bench.ts --quick",
     "lint": "tsc -p convex -noEmit --pretty false && tsc -p . -noEmit --pretty false && convex dev --once && vite build"
   },
   "dependencies": {
