@@ -178,6 +178,8 @@ export default function DrawingApp() {
   const handleRedo = useCallback(() => canvasRef.current?.redo(), []);
   const handleDelete = useCallback(() => canvasRef.current?.deleteSelected(), []);
   const handleDuplicate = useCallback(() => canvasRef.current?.duplicateSelected(), []);
+  const handleBringToFront = useCallback(() => canvasRef.current?.reorder("front"), []);
+  const handleSendToBack = useCallback(() => canvasRef.current?.reorder("back"), []);
   const handleExport = useCallback(() => canvasRef.current?.exportPDF(metadata.name), [metadata.name]);
 
   const updatePreference = useCallback(<K extends keyof UserPreferences>(key: K, value: UserPreferences[K]) => {
@@ -285,6 +287,8 @@ export default function DrawingApp() {
         onStrokeStyleChange={(style) => dispatch({ type: "SET_STROKE_STYLE", style })}
         onDelete={handleDelete}
         onDuplicate={handleDuplicate}
+        onBringToFront={handleBringToFront}
+        onSendToBack={handleSendToBack}
       />
     </div>
   );

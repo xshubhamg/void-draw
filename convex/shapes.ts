@@ -5,10 +5,14 @@ import { getAuthUserId } from "@convex-dev/auth/server";
 export const getShapes = query({
   args: { drawingId: v.id("drawings") },
   handler: async (ctx, args) => {
-    return await ctx.db
+    const shapes = await ctx.db
       .query("shapes")
       .withIndex("by_drawingId", (q) => q.eq("drawingId", args.drawingId))
       .collect();
+    // Return in creation order. The client falls back to this order to assign
+    // z-order to shapes saved before the shape `data` carried an `order`, so
+    // this contract must stay stable.
+    return shapes.sort((a, b) => a._creationTime - b._creationTime);
   },
 });
 

@@ -17,6 +17,7 @@ Void Draw implements a bifurcated storage model to balance user friction and clo
 - **Scope:** Multiple drawings per user.
 - **Data Flow:** `DrawingApp.tsx` manages the active `drawingId`. `Canvas.tsx` uses Convex `useQuery` and `useMutation` to fetch and sync shapes.
 - **Security:** All cloud mutations (`saveShape`, `createDrawing`, etc.) require a valid `userId` from Convex Auth.
+- **Z-order:** each shape carries an `order` number stored inside its `data`. `getShapes` returns shapes in creation order, and shapes saved before z-order existed fall back to that order, so older drawings render identically. See section 2.3.
 
 ## 2. Component Architecture
 
@@ -37,6 +38,11 @@ Void Draw implements a bifurcated storage model to balance user friction and clo
 
 ### `shapeOps.ts` (Shape Transforms)
 - Pure `moveShape` / `cloneShape` helpers shared by drag-move, duplicate, and paste. Extracted from `Canvas.tsx` so the geometry stays testable and in one place.
+
+### `ordering.ts` (Z-Order)
+- Pure helpers (`bringForward`, `sendToBack`, `reorder`, `normalizeLoadedOrder`, …).
+- The `shapes` array is always kept sorted by `order`, so rendering is simply array order and the last shape draws on top.
+- Only the shapes whose `order` actually changed are re-saved, so re-ordering is a one- or two-shape write rather than a full rewrite.
 
 ### `Dashboard.tsx`
 - Only accessible to authenticated users.

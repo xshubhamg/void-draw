@@ -22,7 +22,7 @@ const applicationTables = {
     drawingId: v.id("drawings"),
     elementId: v.string(), // The client-side random ID
     type: v.string(),
-    data: v.any(), // Flexible shape data
+    data: v.any(), // Flexible shape data; includes the shape's z-order (`order`)
   }).index("by_drawingId", ["drawingId"])
     .index("by_drawingId_and_elementId", ["drawingId", "elementId"]),
 };

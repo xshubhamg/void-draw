@@ -10,6 +10,7 @@ import {
 import { Tool, Shape, Point, PenShape, RectShape, EllipseShape, LineShape, TextShape, UserPreferences, StrokeStyle } from "./types";
 import { renderShape, getShapeBounds, hitTestShape } from "./shapeUtils";
 import { cloneShape, cloneShapes, moveShape, moveShapes } from "./shapeOps";
+import { normalizeLoadedOrder, nextOrder, reorder, type ReorderMode } from "./ordering";
 import {
   Bounds,
   DEFAULT_VIEWPORT,
@@ -41,6 +42,7 @@ export interface CanvasRef {
   copySelected: () => void;
   cutSelected: () => void;
   pasteClipboard: () => void;
+  reorder: (mode: ReorderMode) => void;
   exportPDF: (filename?: string) => void;
 }
 
@@ -337,10 +339,11 @@ export function Canvas({
       const loadShapes = async () => {
         if (isAuthenticated && drawingId && drawingId !== "local") {
           if (convexShapes) {
-            const transformed: Shape[] = convexShapes.map((s) => ({
-              ...s.data,
-              id: s.elementId,
-            }));
+            // normalizeLoadedOrder fills in orders for drawings saved before
+            // z-order existed, using the creation order the query returns.
+            const transformed = normalizeLoadedOrder(
+              convexShapes.map((s) => ({ ...s.data, id: s.elementId })),
+            );
             
             if (isFirstLoad.current || (pendingSaves.current.size === 0 && pendingDeletes.current.size === 0)) {
               if (isFirstLoad.current) {
@@ -354,7 +357,7 @@ export function Canvas({
         } else {
           // Local load
           const localKey = `voiddraw_shapes_${drawingId || "local"}`;
-          const localShapes = (await idb.get<Shape[]>(localKey)) || [];
+          const localShapes = normalizeLoadedOrder((await idb.get<Shape[]>(localKey)) || []);
           if (isFirstLoad.current) {
             dispatch({ type: "RESET", shapes: localShapes, history: [localShapes], historyIndex: 0 });
             isFirstLoad.current = false;
@@ -394,11 +397,14 @@ export function Canvas({
     const addShapes = useCallback(
       (newShapes: Shape[], selectId: string | null = null) => {
         if (newShapes.length === 0) return;
-        newShapes.forEach((s) => pendingSaves.current.set(s.id, s));
-        dispatch({ type: "ADD_SHAPES", shapes: newShapes, selectId });
+        // Stack new shapes on top, keeping the order they were given in.
+        const base = nextOrder(shapes);
+        const placed = newShapes.map((s, i) => ({ ...s, order: base + i }));
+        placed.forEach((s) => pendingSaves.current.set(s.id, s));
+        dispatch({ type: "ADD_SHAPES", shapes: placed, selectId });
         queueSync();
       },
-      [dispatch, queueSync],
+      [shapes, dispatch, queueSync],
     );
 
     const copySelected = useCallback(() => {
@@ -429,6 +435,22 @@ export function Canvas({
       const copy = moveShape(cloneShape(shape, genId()), CLONE_OFFSET, CLONE_OFFSET);
       addShapes([copy], copy.id);
     }, [shapes, selectedId, addShapes]);
+
+    const reorderSelected = useCallback(
+      (mode: ReorderMode) => {
+        if (!selectedId) return;
+        const next = reorder(shapes, selectedId, mode);
+        if (!next) return;
+        // Only the shapes whose order actually changed need saving.
+        const previous = new Map(shapes.map((s) => [s.id, s.order]));
+        next.forEach((s) => {
+          if (previous.get(s.id) !== s.order) pendingSaves.current.set(s.id, s);
+        });
+        dispatch({ type: "PUSH_HISTORY", shapes: next });
+        queueSync();
+      },
+      [shapes, selectedId, dispatch, queueSync],
+    );
 
     useImperativeHandle(ref, () => ({
       undo() {
@@ -471,6 +493,7 @@ export function Canvas({
       copySelected,
       cutSelected,
       pasteClipboard,
+      reorder: reorderSelected,
       exportPDF(filename?: string) {
         const content = getContentBounds(shapes);
         const margin = 40;
@@ -564,6 +587,14 @@ export function Canvas({
           e.preventDefault();
           duplicateSelected();
         }
+        if (mod && (key === "]" || key === "}")) {
+          e.preventDefault();
+          reorderSelected(e.shiftKey ? "front" : "forward");
+        }
+        if (mod && (key === "[" || key === "{")) {
+          e.preventDefault();
+          reorderSelected(e.shiftKey ? "back" : "backward");
+        }
         if ((key === "delete" || key === "backspace") && selectedId) {
           pendingDeletes.current.add(selectedId);
           dispatch({ type: "DELETE_SELECTED" });
@@ -575,7 +606,7 @@ export function Canvas({
       };
       window.addEventListener("keydown", handler);
       return () => window.removeEventListener("keydown", handler);
-    }, [historyIndex, history, selectedId, shapes, editingTextId, drawingId, queueSync, copySelected, cutSelected, pasteClipboard, duplicateSelected]);
+    }, [historyIndex, history, selectedId, shapes, editingTextId, drawingId, queueSync, copySelected, cutSelected, pasteClipboard, duplicateSelected, reorderSelected]);
 
     useEffect(() => {
       function handleResize() {
@@ -873,6 +904,7 @@ export function Canvas({
         strokeWidth: activeStrokeWidth,
         strokeStyle: activeStrokeStyle,
         rotation: 0,
+        order: nextOrder(shapes),
       };
 
       if (activeTool === "pen") {
@@ -1043,6 +1075,7 @@ export function Canvas({
           text: textInput,
           fontSize: 18 + activeStrokeWidth * 1.5,
           fontFamily: preferences.defaultFont,
+          order: nextOrder(shapes),
         };
         pendingSaves.current.set(newShape.id, newShape);
         const newShapes = [...shapes, newShape];

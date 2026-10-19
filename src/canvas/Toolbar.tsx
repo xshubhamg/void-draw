@@ -8,6 +8,8 @@ import {
   TextT, 
   Trash,
   Copy,
+  StackPlus,
+  StackMinus,
   LineSegments,
   DotsThreeOutline,
   Selection
@@ -34,6 +36,8 @@ interface ToolbarProps {
   onStrokeStyleChange: (style: StrokeStyle) => void;
   onDelete: () => void;
   onDuplicate: () => void;
+  onBringToFront: () => void;
+  onSendToBack: () => void;
 }
 
 const TOOLS: { id: Tool; icon: any; label: string }[] = [
@@ -59,6 +63,8 @@ export function Toolbar({
   onStrokeStyleChange,
   onDelete,
   onDuplicate,
+  onBringToFront,
+  onSendToBack,
 }: ToolbarProps) {
   return (
     <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex flex-col items-center gap-3 z-20 w-auto max-w-[95vw]">
@@ -108,6 +114,22 @@ export function Toolbar({
           title="Duplicate selected (Ctrl+D)"
         >
           <Copy size={20} weight="bold" />
+        </button>
+
+        <button
+          onClick={onBringToFront}
+          className="p-2.5 rounded-xl text-text-muted hover:bg-canvas hover:text-text-main transition-all"
+          title="Bring to front (Ctrl+Shift+])"
+        >
+          <StackPlus size={20} weight="bold" />
+        </button>
+
+        <button
+          onClick={onSendToBack}
+          className="p-2.5 rounded-xl text-text-muted hover:bg-canvas hover:text-text-main transition-all"
+          title="Send to back (Ctrl+Shift+[)"
+        >
+          <StackMinus size={20} weight="bold" />
         </button>
       </m.div>
 
