@@ -9,6 +9,7 @@ import {
 } from "react";
 import { Tool, Shape, Point, PenShape, RectShape, EllipseShape, LineShape, TextShape, UserPreferences, StrokeStyle } from "./types";
 import { renderShape, getShapeBounds, hitTestShape } from "./shapeUtils";
+import { cloneShape, cloneShapes, moveShape, moveShapes } from "./shapeOps";
 import {
   Bounds,
   DEFAULT_VIEWPORT,
@@ -36,6 +37,10 @@ export interface CanvasRef {
   redo: () => void;
   clear: () => void;
   deleteSelected: () => void;
+  duplicateSelected: () => void;
+  copySelected: () => void;
+  cutSelected: () => void;
+  pasteClipboard: () => void;
   exportPDF: (filename?: string) => void;
 }
 
@@ -57,6 +62,7 @@ type DragMode = "none" | "move" | "resize" | "rotate" | "draw" | "pan";
 const HANDLE_SIZE = 8; // screen px
 const ROTATE_OFFSET = 24; // screen px
 const SELECTION_PAD = 4; // screen px
+const CLONE_OFFSET = 16; // world px offset for duplicates and pastes
 
 function genId() {
   return Math.random().toString(36).slice(2, 10);
@@ -382,6 +388,48 @@ export function Canvas({
     const spacePressed = useRef(false);
     const pinchState = useRef<{ distance: number; center: Point; viewport: Viewport } | null>(null);
 
+    // Object commands: duplicate and a single-slot clipboard.
+    const clipboard = useRef<Shape[]>([]);
+
+    const addShapes = useCallback(
+      (newShapes: Shape[], selectId: string | null = null) => {
+        if (newShapes.length === 0) return;
+        newShapes.forEach((s) => pendingSaves.current.set(s.id, s));
+        dispatch({ type: "ADD_SHAPES", shapes: newShapes, selectId });
+        queueSync();
+      },
+      [dispatch, queueSync],
+    );
+
+    const copySelected = useCallback(() => {
+      const shape = shapes.find((s) => s.id === selectedId);
+      if (shape) clipboard.current = [cloneShape(shape, shape.id)];
+    }, [shapes, selectedId]);
+
+    const cutSelected = useCallback(() => {
+      const shape = shapes.find((s) => s.id === selectedId);
+      if (!shape) return;
+      clipboard.current = [cloneShape(shape, shape.id)];
+      pendingDeletes.current.add(shape.id);
+      dispatch({ type: "DELETE_SELECTED" });
+      queueSync();
+    }, [shapes, selectedId, dispatch, queueSync]);
+
+    const pasteClipboard = useCallback(() => {
+      if (clipboard.current.length === 0) return;
+      // Offset each paste so repeated pastes cascade instead of stacking.
+      const pasted = moveShapes(cloneShapes(clipboard.current, genId), CLONE_OFFSET, CLONE_OFFSET);
+      clipboard.current = pasted;
+      addShapes(pasted, pasted[pasted.length - 1].id);
+    }, [addShapes]);
+
+    const duplicateSelected = useCallback(() => {
+      const shape = shapes.find((s) => s.id === selectedId);
+      if (!shape) return;
+      const copy = moveShape(cloneShape(shape, genId()), CLONE_OFFSET, CLONE_OFFSET);
+      addShapes([copy], copy.id);
+    }, [shapes, selectedId, addShapes]);
+
     useImperativeHandle(ref, () => ({
       undo() {
         if (historyIndex > 0) {
@@ -419,6 +467,10 @@ export function Canvas({
           queueSync();
         }
       },
+      duplicateSelected,
+      copySelected,
+      cutSelected,
+      pasteClipboard,
       exportPDF(filename?: string) {
         const content = getContentBounds(shapes);
         const margin = 40;
@@ -459,7 +511,21 @@ export function Canvas({
     useEffect(() => {
       const handler = (e: KeyboardEvent) => {
         if (editingTextId) return;
-        if ((e.ctrlKey || e.metaKey) && e.key === "z") {
+        // Never hijack keys while the user is typing in a field.
+        const target = e.target as HTMLElement | null;
+        if (
+          target &&
+          (target.tagName === "INPUT" ||
+            target.tagName === "TEXTAREA" ||
+            target.isContentEditable)
+        ) {
+          return;
+        }
+        const mod = e.ctrlKey || e.metaKey;
+        // Shift changes e.key casing ("Z" vs "z"), so compare lowercased.
+        const key = e.key.toLowerCase();
+
+        if (mod && key === "z") {
           e.preventDefault();
           if (historyIndex > 0) {
             const undoShapes = history[historyIndex - 1];
@@ -473,7 +539,7 @@ export function Canvas({
             queueSync();
           }
         }
-        if ((e.ctrlKey || e.metaKey) && (e.key === "y" || (e.shiftKey && e.key === "z"))) {
+        if (mod && (key === "y" || (e.shiftKey && key === "z"))) {
           e.preventDefault();
           if (historyIndex < history.length - 1) {
             const redoShapes = history[historyIndex + 1];
@@ -482,18 +548,34 @@ export function Canvas({
             queueSync();
           }
         }
-        if ((e.key === "Delete" || e.key === "Backspace") && selectedId) {
+        if (mod && key === "c") {
+          e.preventDefault();
+          copySelected();
+        }
+        if (mod && key === "x") {
+          e.preventDefault();
+          cutSelected();
+        }
+        if (mod && key === "v") {
+          e.preventDefault();
+          pasteClipboard();
+        }
+        if (mod && key === "d") {
+          e.preventDefault();
+          duplicateSelected();
+        }
+        if ((key === "delete" || key === "backspace") && selectedId) {
           pendingDeletes.current.add(selectedId);
           dispatch({ type: "DELETE_SELECTED" });
           queueSync();
         }
-        if (e.key === "Escape") {
+        if (key === "escape") {
           dispatch({ type: "SELECT", id: null });
         }
       };
       window.addEventListener("keydown", handler);
       return () => window.removeEventListener("keydown", handler);
-    }, [historyIndex, history, selectedId, shapes, editingTextId, drawingId, queueSync]);
+    }, [historyIndex, history, selectedId, shapes, editingTextId, drawingId, queueSync, copySelected, cutSelected, pasteClipboard, duplicateSelected]);
 
     useEffect(() => {
       function handleResize() {
@@ -969,21 +1051,6 @@ export function Canvas({
       }
       setEditingTextId(null);
       setTextInput("");
-    }
-
-    function moveShape(shape: Shape, dx: number, dy: number): Shape {
-      switch (shape.type) {
-        case "pen":
-          return { ...shape, points: shape.points.map((p) => ({ x: p.x + dx, y: p.y + dy })) };
-        case "rect":
-          return { ...shape, x: shape.x + dx, y: shape.y + dy };
-        case "ellipse":
-          return { ...shape, cx: shape.cx + dx, cy: shape.cy + dy };
-        case "line":
-          return { ...shape, x1: shape.x1 + dx, y1: shape.y1 + dy, x2: shape.x2 + dx, y2: shape.y2 + dy };
-        case "text":
-          return { ...shape, x: shape.x + dx, y: shape.y + dy };
-      }
     }
 
     function resizeShape(shape: Shape, handle: number, start: Point, current: Point): Shape | null {

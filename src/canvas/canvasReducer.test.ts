@@ -113,6 +113,35 @@ describe("canvasReducer", () => {
     expect(state.selectedId).toBeNull();
   });
 
+  test("ADD_SHAPES appends, records history, and can select the new shape", () => {
+    let state = push(initialCanvasState, [a]);
+    state = canvasReducer(state, { type: "ADD_SHAPES", shapes: [b, c], selectId: "c" });
+    expect(state.shapes).toEqual([a, b, c]);
+    expect(state.selectedId).toBe("c");
+    expect(state.history.at(-1)).toEqual([a, b, c]);
+    expect(state.historyIndex).toBe(state.history.length - 1);
+  });
+
+  test("ADD_SHAPES keeps the current selection when selectId is omitted", () => {
+    let state = push(initialCanvasState, [a]);
+    state = canvasReducer(state, { type: "SELECT", id: "a" });
+    state = canvasReducer(state, { type: "ADD_SHAPES", shapes: [b] });
+    expect(state.shapes).toEqual([a, b]);
+    expect(state.selectedId).toBe("a");
+  });
+
+  test("ADD_SHAPES with no shapes is a no-op", () => {
+    const state = push(initialCanvasState, [a]);
+    expect(canvasReducer(state, { type: "ADD_SHAPES", shapes: [] })).toBe(state);
+  });
+
+  test("ADD_SHAPES is undoable", () => {
+    let state = push(initialCanvasState, [a]);
+    state = canvasReducer(state, { type: "ADD_SHAPES", shapes: [b], selectId: "b" });
+    state = canvasReducer(state, { type: "UNDO" });
+    expect(state.shapes).toEqual([a]);
+  });
+
   test("unknown actions return the same state", () => {
     const action = { type: "NOPE" } as unknown as Parameters<typeof canvasReducer>[1];
     expect(canvasReducer(initialCanvasState, action)).toBe(initialCanvasState);

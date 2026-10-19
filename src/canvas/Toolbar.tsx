@@ -7,6 +7,7 @@ import {
   Eraser, 
   TextT, 
   Trash,
+  Copy,
   LineSegments,
   DotsThreeOutline,
   Selection
@@ -32,6 +33,7 @@ interface ToolbarProps {
   strokeStyle: StrokeStyle;
   onStrokeStyleChange: (style: StrokeStyle) => void;
   onDelete: () => void;
+  onDuplicate: () => void;
 }
 
 const TOOLS: { id: Tool; icon: any; label: string }[] = [
@@ -56,6 +58,7 @@ export function Toolbar({
   strokeStyle,
   onStrokeStyleChange,
   onDelete,
+  onDuplicate,
 }: ToolbarProps) {
   return (
     <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex flex-col items-center gap-3 z-20 w-auto max-w-[95vw]">
@@ -97,6 +100,14 @@ export function Toolbar({
           title="Delete selected"
         >
           <Trash size={20} weight="bold" />
+        </button>
+
+        <button
+          onClick={onDuplicate}
+          className="p-2.5 rounded-xl text-text-muted hover:bg-canvas hover:text-text-main transition-all"
+          title="Duplicate selected (Ctrl+D)"
+        >
+          <Copy size={20} weight="bold" />
         </button>
       </m.div>
 

@@ -12,6 +12,7 @@ Void Draw provides a modern canvas experience for individual work and collaborat
 
 - Real-time collaboration with instant synchronization across connected clients.
 - Infinite canvas with smooth pan and zoom, HiDPI-crisp rendering, and viewport culling for large drawings.
+- Object editing with duplicate and a copy/cut/paste clipboard (`Ctrl`/`Cmd` `D`, `C`, `X`, `V`) that persists duplicates as new shapes.
 - Advanced canvas tools for freehand drawing, geometric shapes, and styled elements.
 - Configurable grid system with adjustable size, visibility toggle, and snap-to-grid support.
 - Authentication with email/password sessions via Convex Auth.
@@ -106,7 +107,9 @@ bun run bench:update  # re-record bench/baseline.json
 Geometry tests cover bounds and hit-testing for every shape type, degenerate
 input, large freehand strokes, padding, and rotation invariance. Viewport tests
 cover the pan/zoom transform, including round-tripping screen/world coordinates,
-zoom anchoring, content fitting, and rotation-safe culling. The benchmark suite
+zoom anchoring, content fitting, and rotation-safe culling. Shape-op tests cover
+translation and cloning (including deep-copied freehand points), and reducer
+tests cover the history and `ADD_SHAPES` transitions. The benchmark suite
 measures the canvas hot paths (`getShapeBounds`, `hitTestShape`, `renderShape`,
 and history operations) with a repeatable, machine-normalised harness, and fails
 when a hot path regresses.
@@ -133,6 +136,7 @@ optimization results, and regression thresholds.
 │   ├── canvas/         # Canvas engine and drawing components
 │   │   ├── Canvas.tsx
 │   │   ├── shapeUtils.ts   # Rendering + hit-testing source of truth
+│   │   ├── shapeOps.ts     # Pure move/clone shape transforms
 │   │   ├── viewport.ts     # Pan/zoom transform math
 │   │   └── Toolbar.tsx
 │   ├── lib/            # Shared utilities

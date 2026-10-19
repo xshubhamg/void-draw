@@ -30,9 +30,13 @@ Void Draw implements a bifurcated storage model to balance user friction and clo
 - **Hybrid Sync Logic:** Contains a `syncToStorage` callback that branches based on `isAuthenticated`. It uses a 1-second debounce (`queueSync`) to batch updates.
 - **Undo/Redo:** Managed via a local `history` stack. It syncs the entire state (or diffs) to storage upon action.
 - **Single paint path:** `drawScene` is the one function that clears the canvas, draws the grid, draws culled shapes, and draws the selection. Both the render effect and the in-progress pointer preview call it, so the two can never drift apart.
+- **Commands:** duplicate and a single-slot clipboard (`Ctrl`/`Cmd` `D`/`C`/`X`/`V`) go through the `ADD_SHAPES` reducer action, so they are undoable and persist like any other new shape. Keyboard shortcuts are ignored while a text field has focus.
 
 ### `viewport.ts` (Infinite Canvas Math)
 - Pure, framework-free helpers for the pan/zoom transform. See section 3.
+
+### `shapeOps.ts` (Shape Transforms)
+- Pure `moveShape` / `cloneShape` helpers shared by drag-move, duplicate, and paste. Extracted from `Canvas.tsx` so the geometry stays testable and in one place.
 
 ### `Dashboard.tsx`
 - Only accessible to authenticated users.

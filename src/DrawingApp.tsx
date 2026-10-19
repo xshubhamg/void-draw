@@ -177,6 +177,7 @@ export default function DrawingApp() {
   const handleUndo = useCallback(() => canvasRef.current?.undo(), []);
   const handleRedo = useCallback(() => canvasRef.current?.redo(), []);
   const handleDelete = useCallback(() => canvasRef.current?.deleteSelected(), []);
+  const handleDuplicate = useCallback(() => canvasRef.current?.duplicateSelected(), []);
   const handleExport = useCallback(() => canvasRef.current?.exportPDF(metadata.name), [metadata.name]);
 
   const updatePreference = useCallback(<K extends keyof UserPreferences>(key: K, value: UserPreferences[K]) => {
@@ -283,6 +284,7 @@ export default function DrawingApp() {
         strokeStyle={activeStrokeStyle}
         onStrokeStyleChange={(style) => dispatch({ type: "SET_STROKE_STYLE", style })}
         onDelete={handleDelete}
+        onDuplicate={handleDuplicate}
       />
     </div>
   );

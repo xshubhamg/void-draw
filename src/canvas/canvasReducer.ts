@@ -10,6 +10,7 @@ export type CanvasState = {
 export type CanvasAction =
   | { type: "SET_SHAPES"; shapes: Shape[] }
   | { type: "PUSH_HISTORY"; shapes: Shape[] }
+  | { type: "ADD_SHAPES"; shapes: Shape[]; selectId?: string | null }
   | { type: "UNDO" }
   | { type: "REDO" }
   | { type: "SELECT"; id: string | null }
@@ -36,6 +37,19 @@ export function canvasReducer(state: CanvasState, action: CanvasAction): CanvasS
         shapes: action.shapes,
         history: nextHistory,
         historyIndex: nextHistory.length - 1,
+      };
+    }
+    case "ADD_SHAPES": {
+      if (action.shapes.length === 0) return state;
+      const nextShapes = [...state.shapes, ...action.shapes];
+      const nextHistory = state.history.slice(0, state.historyIndex + 1);
+      nextHistory.push(nextShapes);
+      return {
+        ...state,
+        shapes: nextShapes,
+        history: nextHistory,
+        historyIndex: nextHistory.length - 1,
+        selectedId: action.selectId !== undefined ? action.selectId : state.selectedId,
       };
     }
     case "UNDO": {
