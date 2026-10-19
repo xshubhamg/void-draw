@@ -95,13 +95,23 @@ function renderText(ctx: CanvasRenderingContext2D, shape: TextShape) {
 export function getShapeBounds(shape: Shape): { x: number; y: number; width: number; height: number } | null {
   switch (shape.type) {
     case "pen": {
-      if (shape.points.length === 0) return null;
-      const xs = shape.points.map((p) => p.x);
-      const ys = shape.points.map((p) => p.y);
-      const minX = Math.min(...xs);
-      const minY = Math.min(...ys);
-      const maxX = Math.max(...xs);
-      const maxY = Math.max(...ys);
+      const points = shape.points;
+      const n = points.length;
+      if (n === 0) return null;
+      // Single pass, no intermediate arrays. The previous implementation built
+      // two arrays with `.map()` and expanded them into `Math.min/Math.max`,
+      // which allocated O(n) per call and dominated freehand hit-testing.
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (let i = 0; i < n; i++) {
+        const p = points[i];
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.y > maxY) maxY = p.y;
+      }
       return { x: minX, y: minY, width: maxX - minX || 1, height: maxY - minY || 1 };
     }
     case "rect":
