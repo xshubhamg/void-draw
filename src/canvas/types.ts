@@ -25,6 +25,8 @@ interface BaseShape {
   strokeWidth: number;
   strokeStyle: StrokeStyle;
   rotation: number;
+  /** Z-order. Higher draws on top; the shapes array is kept sorted by it. */
+  order?: number;
 }
 
 export interface PenShape extends BaseShape {
