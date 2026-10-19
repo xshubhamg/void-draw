@@ -11,10 +11,11 @@ Void Draw provides a modern canvas experience for individual work and collaborat
 ## Key Features
 
 - Real-time collaboration with instant synchronization across connected clients.
+- Infinite canvas with smooth pan and zoom, HiDPI-crisp rendering, and viewport culling for large drawings.
 - Advanced canvas tools for freehand drawing, geometric shapes, and styled elements.
 - Configurable grid system with adjustable size, visibility toggle, and snap-to-grid support.
-- Authentication with anonymous and OAuth sessions via Convex Auth.
-- PDF export using `jspdf`.
+- Authentication with email/password sessions via Convex Auth.
+- PDF export that follows the content bounds, independent of the current zoom.
 - Persistent drawing preferences (for example, grid settings and styling options).
 
 ## Technology Stack
@@ -103,10 +104,12 @@ bun run bench:update  # re-record bench/baseline.json
 ```
 
 Geometry tests cover bounds and hit-testing for every shape type, degenerate
-input, large freehand strokes, padding, and rotation invariance. The benchmark
-suite measures the canvas hot paths (`getShapeBounds`, `hitTestShape`,
-`renderShape`, and history operations) with a repeatable, machine-normalised
-harness, and fails when a hot path regresses.
+input, large freehand strokes, padding, and rotation invariance. Viewport tests
+cover the pan/zoom transform, including round-tripping screen/world coordinates,
+zoom anchoring, content fitting, and rotation-safe culling. The benchmark suite
+measures the canvas hot paths (`getShapeBounds`, `hitTestShape`, `renderShape`,
+and history operations) with a repeatable, machine-normalised harness, and fails
+when a hot path regresses.
 
 See [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for methodology, measured
 optimization results, and regression thresholds.
@@ -129,6 +132,8 @@ optimization results, and regression thresholds.
 ├── src/
 │   ├── canvas/         # Canvas engine and drawing components
 │   │   ├── Canvas.tsx
+│   │   ├── shapeUtils.ts   # Rendering + hit-testing source of truth
+│   │   ├── viewport.ts     # Pan/zoom transform math
 │   │   └── Toolbar.tsx
 │   ├── lib/            # Shared utilities
 │   └── App.tsx

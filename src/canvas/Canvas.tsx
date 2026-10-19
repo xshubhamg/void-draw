@@ -9,6 +9,21 @@ import {
 } from "react";
 import { Tool, Shape, Point, PenShape, RectShape, EllipseShape, LineShape, TextShape, UserPreferences, StrokeStyle } from "./types";
 import { renderShape, getShapeBounds, hitTestShape } from "./shapeUtils";
+import {
+  Bounds,
+  DEFAULT_VIEWPORT,
+  Viewport,
+  fitToContent,
+  getContentBounds,
+  getVisibleWorldBounds,
+  isShapeVisible,
+  panBy,
+  screenToWorld,
+  setScaleAt,
+  worldToScreen,
+  zoomAt,
+} from "./viewport";
+import { Minus, Plus, CornersOut } from "@phosphor-icons/react";
 import { jsPDF } from "jspdf";
 import { useQuery, useMutation, useConvexAuth } from "convex/react";
 import { api } from "../../convex/_generated/api";
@@ -37,13 +52,178 @@ interface CanvasProps {
   ref?: React.Ref<CanvasRef>;
 }
 
-type DragMode = "none" | "move" | "resize" | "rotate" | "draw";
+type DragMode = "none" | "move" | "resize" | "rotate" | "draw" | "pan";
 
-const HANDLE_SIZE = 8;
-const ROTATE_OFFSET = 24;
+const HANDLE_SIZE = 8; // screen px
+const ROTATE_OFFSET = 24; // screen px
+const SELECTION_PAD = 4; // screen px
 
 function genId() {
   return Math.random().toString(36).slice(2, 10);
+}
+
+function getHandlePositions(x: number, y: number, w: number, h: number): Point[] {
+  return [
+    { x, y },
+    { x: x + w / 2, y },
+    { x: x + w, y },
+    { x: x + w, y: y + h / 2 },
+    { x: x + w, y: y + h },
+    { x: x + w / 2, y: y + h },
+    { x, y: y + h },
+    { x, y: y + h / 2 },
+  ];
+}
+
+/** Draw the world-space grid, widened so its density stays screen-stable. */
+function drawGrid(
+  ctx: CanvasRenderingContext2D,
+  visible: Bounds,
+  viewport: Viewport,
+  preferences: UserPreferences,
+  isDarkMode: boolean,
+) {
+  const color = isDarkMode ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.06)";
+  let size = preferences.gridSize;
+  // Double the world spacing until cells are at least a few screen px apart, so
+  // zooming out never tries to paint hundreds of thousands of grid marks.
+  while (size * viewport.scale < 6) size *= 2;
+
+  const startX = Math.floor(visible.x / size) * size;
+  const startY = Math.floor(visible.y / size) * size;
+  const endX = visible.x + visible.width;
+  const endY = visible.y + visible.height;
+
+  if (preferences.backgroundPattern === "dots") {
+    ctx.fillStyle = color;
+    const radius = 1 / viewport.scale;
+    for (let x = startX; x <= endX; x += size) {
+      for (let y = startY; y <= endY; y += size) {
+        ctx.beginPath();
+        ctx.arc(x, y, radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  } else if (preferences.backgroundPattern === "lines") {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 0.5 / viewport.scale;
+    for (let x = startX; x <= endX; x += size) {
+      ctx.beginPath();
+      ctx.moveTo(x, visible.y);
+      ctx.lineTo(x, endY);
+      ctx.stroke();
+    }
+    for (let y = startY; y <= endY; y += size) {
+      ctx.beginPath();
+      ctx.moveTo(visible.x, y);
+      ctx.lineTo(endX, y);
+      ctx.stroke();
+    }
+  }
+}
+
+/** Draw the selection box and handles at a constant on-screen size. */
+function drawSelection(
+  ctx: CanvasRenderingContext2D,
+  shape: Shape,
+  scale: number,
+  isDark: boolean,
+) {
+  const bounds = getShapeBounds(shape);
+  if (!bounds) return;
+  const { x, y, width, height } = bounds;
+  const cx = x + width / 2;
+  const cy = y + height / 2;
+  const pad = SELECTION_PAD / scale;
+  const handle = HANDLE_SIZE / scale;
+  const rotateOffset = ROTATE_OFFSET / scale;
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate((shape.rotation * Math.PI) / 180);
+  ctx.translate(-cx, -cy);
+
+  ctx.strokeStyle = "#fca5a5";
+  ctx.lineWidth = 1.5 / scale;
+  ctx.setLineDash([5 / scale, 3 / scale]);
+  ctx.strokeRect(x - pad, y - pad, width + pad * 2, height + pad * 2);
+  ctx.setLineDash([]);
+
+  const handles = getHandlePositions(x - pad, y - pad, width + pad * 2, height + pad * 2);
+  handles.forEach((h) => {
+    ctx.fillStyle = isDark ? "#382d39" : "white";
+    ctx.strokeStyle = "#fca5a5";
+    ctx.lineWidth = 1.5 / scale;
+    ctx.beginPath();
+    ctx.rect(h.x - handle / 2, h.y - handle / 2, handle, handle);
+    ctx.fill();
+    ctx.stroke();
+  });
+
+  const rotateY = y - pad - rotateOffset;
+  ctx.strokeStyle = "#fca5a5";
+  ctx.lineWidth = 1.5 / scale;
+  ctx.beginPath();
+  ctx.moveTo(cx, y - pad);
+  ctx.lineTo(cx, rotateY);
+  ctx.stroke();
+
+  ctx.fillStyle = "white";
+  ctx.strokeStyle = "#fca5a5";
+  ctx.lineWidth = 1.5 / scale;
+  ctx.beginPath();
+  ctx.arc(cx, rotateY, handle / 2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+interface SceneOptions {
+  dimensions: { width: number; height: number; dpr: number };
+  viewport: Viewport;
+  isDarkMode: boolean;
+  preferences: UserPreferences;
+  shapes: readonly Shape[];
+  selectedId: string | null;
+  overlay?: Shape | null;
+}
+
+/** Paint grid, culled shapes, an optional in-progress shape, and selection. */
+function drawScene(ctx: CanvasRenderingContext2D, opts: SceneOptions) {
+  const { dimensions, viewport, isDarkMode, preferences } = opts;
+  const dpr = dimensions.dpr || 1;
+
+  // Clear in device space.
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, dimensions.width * dpr, dimensions.height * dpr);
+
+  // World -> device pixels.
+  ctx.setTransform(
+    dpr * viewport.scale,
+    0,
+    0,
+    dpr * viewport.scale,
+    dpr * viewport.x,
+    dpr * viewport.y,
+  );
+
+  const visible = getVisibleWorldBounds(viewport, dimensions);
+
+  if (preferences.showGrid) {
+    drawGrid(ctx, visible, viewport, preferences, isDarkMode);
+  }
+
+  for (const shape of opts.shapes) {
+    if (!isShapeVisible(shape, visible)) continue;
+    renderShape(ctx, shape);
+  }
+  if (opts.overlay) renderShape(ctx, opts.overlay);
+
+  if (opts.selectedId) {
+    const shape = opts.shapes.find((s) => s.id === opts.selectedId);
+    if (shape) drawSelection(ctx, shape, viewport.scale, isDarkMode);
+  }
 }
 
 export function Canvas({
@@ -75,7 +255,9 @@ export function Canvas({
     const [editingTextId, setEditingTextId] = useState<string | null>(null);
     const [textInput, setTextInput] = useState("");
     const [textPos, setTextPos] = useState<Point>({ x: 0, y: 0 });
-    const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
+    const [dimensions, setDimensions] = useState({ width: 0, height: 0, dpr: 1 });
+    const [viewport, setViewport] = useState<Viewport>(DEFAULT_VIEWPORT);
+    const [spaceDown, setSpaceDown] = useState(false);
     const textInputRef = useRef<HTMLInputElement>(null);
 
     // Syncing logic refs
@@ -195,6 +377,11 @@ export function Canvas({
     const currentShape = useRef<Shape | null>(null);
     const resizeHandle = useRef<number>(-1);
 
+    // Viewport gestures
+    const panScreen = useRef<Point | null>(null);
+    const spacePressed = useRef(false);
+    const pinchState = useRef<{ distance: number; center: Point; viewport: Viewport } | null>(null);
+
     useImperativeHandle(ref, () => ({
       undo() {
         if (historyIndex > 0) {
@@ -233,28 +420,34 @@ export function Canvas({
         }
       },
       exportPDF(filename?: string) {
-        const canvas = canvasEl.current;
-        if (!canvas) return;
+        const content = getContentBounds(shapes);
+        const margin = 40;
+        const width = Math.max(1, Math.ceil(content ? content.width + margin * 2 : dimensions.width || 1080));
+        const height = Math.max(1, Math.ceil(content ? content.height + margin * 2 : dimensions.height || 1080));
+        const originX = content ? content.x - margin : 0;
+        const originY = content ? content.y - margin : 0;
+        const exportScale = 2; // render at 2x for a crisp print
 
         const tempCanvas = document.createElement("canvas");
-        tempCanvas.width = canvas.width;
-        tempCanvas.height = canvas.height;
+        tempCanvas.width = Math.ceil(width * exportScale);
+        tempCanvas.height = Math.ceil(height * exportScale);
         const tempCtx = tempCanvas.getContext("2d");
         if (!tempCtx) return;
 
+        tempCtx.setTransform(exportScale, 0, 0, exportScale, -originX * exportScale, -originY * exportScale);
         tempCtx.fillStyle = isDarkMode ? "#2d262e" : "#fdf4f6";
-        tempCtx.fillRect(0, 0, tempCanvas.width, tempCanvas.height);
+        tempCtx.fillRect(originX, originY, width, height);
 
         shapes.forEach(shape => renderShape(tempCtx, shape));
 
         const imgData = tempCanvas.toDataURL("image/png");
         const pdf = new jsPDF({
-          orientation: canvas.width > canvas.height ? "landscape" : "portrait",
+          orientation: width > height ? "landscape" : "portrait",
           unit: "px",
-          format: [canvas.width, canvas.height]
+          format: [width, height]
         });
 
-        pdf.addImage(imgData, "PNG", 0, 0, canvas.width, canvas.height);
+        pdf.addImage(imgData, "PNG", 0, 0, width, height);
         
         const name = filename?.trim() || "voiddraw-export";
         const timestamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
@@ -307,62 +500,111 @@ export function Canvas({
         const container = containerRef.current;
         if (!container) return;
         const { width, height } = container.getBoundingClientRect();
-        setDimensions({ width, height });
+        setDimensions({ width, height, dpr: window.devicePixelRatio || 1 });
       }
       handleResize();
       window.addEventListener("resize", handleResize);
       return () => window.removeEventListener("resize", handleResize);
     }, []);
 
-    // Render
-    useEffect(() => {
+    // Paint the current scene (grid + culled shapes + selection).
+    const paint = useCallback((overlay: Shape | null = null) => {
       const canvas = canvasEl.current;
       if (!canvas || dimensions.width === 0) return;
-      
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
+      drawScene(ctx, { dimensions, viewport, isDarkMode, preferences, shapes, selectedId, overlay });
+      // Only the fields read by drawScene are dependencies, so unrelated
+      // preference changes don't force a repaint.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [dimensions, viewport, isDarkMode, preferences.showGrid, preferences.gridSize, preferences.backgroundPattern, shapes, selectedId]);
 
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    useEffect(() => {
+      paint();
+    }, [paint]);
 
-      if (preferences.showGrid) {
-        ctx.strokeStyle = isDarkMode ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.06)";
-        ctx.fillStyle = isDarkMode ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.06)";
-        const size = preferences.gridSize;
-        
-        if (preferences.backgroundPattern === "dots") {
-          for (let x = size; x < canvas.width; x += size) {
-            for (let y = size; y < canvas.height; y += size) {
-              ctx.beginPath();
-              ctx.arc(x, y, 1, 0, Math.PI * 2);
-              ctx.fill();
-            }
-          }
-        } else if (preferences.backgroundPattern === "lines") {
-          ctx.lineWidth = 0.5;
-          for (let x = size; x < canvas.width; x += size) {
-            ctx.beginPath();
-            ctx.moveTo(x, 0);
-            ctx.lineTo(x, canvas.height);
-            ctx.stroke();
-          }
-          for (let y = size; y < canvas.height; y += size) {
-            ctx.beginPath();
-            ctx.moveTo(0, y);
-            ctx.lineTo(canvas.width, y);
-            ctx.stroke();
-          }
+    const zoomAtCenter = useCallback((factor: number) => {
+      setViewport((vp) =>
+        zoomAt(vp, { x: dimensions.width / 2, y: dimensions.height / 2 }, factor),
+      );
+    }, [dimensions.width, dimensions.height]);
+
+    const resetZoom = useCallback(() => {
+      setViewport((vp) =>
+        setScaleAt(vp, { x: dimensions.width / 2, y: dimensions.height / 2 }, 1),
+      );
+    }, [dimensions.width, dimensions.height]);
+
+    const fitView = useCallback(() => {
+      setViewport(fitToContent(getContentBounds(shapes), dimensions));
+    }, [shapes, dimensions]);
+
+    // Wheel: pan by default; ctrl/cmd (and trackpad pinch) zooms at the cursor.
+    useEffect(() => {
+      const canvas = canvasEl.current;
+      if (!canvas) return;
+      const onWheel = (e: WheelEvent) => {
+        e.preventDefault();
+        const rect = canvas.getBoundingClientRect();
+        const screen = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+        if (e.ctrlKey || e.metaKey) {
+          setViewport((vp) => zoomAt(vp, screen, Math.exp(-e.deltaY * 0.01)));
+        } else {
+          setViewport((vp) => panBy(vp, -e.deltaX, -e.deltaY));
         }
-      }
+      };
+      canvas.addEventListener("wheel", onWheel, { passive: false });
+      return () => canvas.removeEventListener("wheel", onWheel);
+    }, []);
 
-      shapes.forEach((shape) => renderShape(ctx, shape));
-
-      if (selectedId) {
-        const shape = shapes.find((s) => s.id === selectedId);
-        if (shape) {
-          drawSelection(ctx, shape, isDarkMode);
+    // Space-to-pan and zoom keyboard shortcuts.
+    useEffect(() => {
+      const isTyping = () => {
+        const el = document.activeElement as HTMLElement | null;
+        if (!el) return false;
+        const tag = el.tagName;
+        return (
+          tag === "INPUT" ||
+          tag === "TEXTAREA" ||
+          tag === "SELECT" ||
+          tag === "BUTTON" ||
+          el.isContentEditable
+        );
+      };
+      const onKeyDown = (e: KeyboardEvent) => {
+        if (e.code === "Space" && !isTyping()) {
+          spacePressed.current = true;
+          setSpaceDown(true);
+          e.preventDefault();
         }
-      }
-    }, [shapes, selectedId, isDarkMode, preferences.showGrid, preferences.gridSize, preferences.backgroundPattern, dimensions]);
+        if (!(e.ctrlKey || e.metaKey)) return;
+        if (e.key === "0") {
+          e.preventDefault();
+          setViewport(DEFAULT_VIEWPORT);
+        } else if (e.key === "1") {
+          e.preventDefault();
+          fitView();
+        } else if (e.key === "=" || e.key === "+") {
+          e.preventDefault();
+          zoomAtCenter(1.2);
+        } else if (e.key === "-" || e.key === "_") {
+          e.preventDefault();
+          zoomAtCenter(1 / 1.2);
+        }
+      };
+      const onKeyUp = (e: KeyboardEvent) => {
+        if (e.code === "Space") {
+          spacePressed.current = false;
+          setSpaceDown(false);
+        }
+      };
+      window.addEventListener("keydown", onKeyDown);
+      window.addEventListener("keyup", onKeyUp);
+      return () => {
+        window.removeEventListener("keydown", onKeyDown);
+        window.removeEventListener("keyup", onKeyUp);
+      };
+    }, [fitView, zoomAtCenter]);
 
     function snap(val: number): number {
       if (!preferences.snapToGrid) return val;
@@ -373,68 +615,7 @@ export function Canvas({
       return { x: snap(pt.x), y: snap(pt.y) };
     }
 
-    function drawSelection(ctx: CanvasRenderingContext2D, shape: Shape, isDark: boolean) {
-      const bounds = getShapeBounds(shape);
-      if (!bounds) return;
-      const { x, y, width, height } = bounds;
-      const cx = x + width / 2;
-      const cy = y + height / 2;
-
-      ctx.save();
-      ctx.translate(cx, cy);
-      ctx.rotate((shape.rotation * Math.PI) / 180);
-      ctx.translate(-cx, -cy);
-
-      ctx.strokeStyle = "#fca5a5";
-      ctx.lineWidth = 1.5;
-      ctx.setLineDash([5, 3]);
-      ctx.strokeRect(x - 4, y - 4, width + 8, height + 8);
-      ctx.setLineDash([]);
-
-      const handles = getHandlePositions(x - 4, y - 4, width + 8, height + 8);
-      handles.forEach((h) => {
-        ctx.fillStyle = isDark ? "#382d39" : "white";
-        ctx.strokeStyle = "#fca5a5";
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.rect(h.x - HANDLE_SIZE / 2, h.y - HANDLE_SIZE / 2, HANDLE_SIZE, HANDLE_SIZE);
-        ctx.fill();
-        ctx.stroke();
-      });
-
-      const rotateY = y - 4 - ROTATE_OFFSET;
-      ctx.strokeStyle = "#fca5a5";
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(cx, y - 4);
-      ctx.lineTo(cx, rotateY);
-      ctx.stroke();
-
-      ctx.fillStyle = "white";
-      ctx.strokeStyle = "#fca5a5";
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.arc(cx, rotateY, HANDLE_SIZE / 2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.restore();
-    }
-
-    function getHandlePositions(x: number, y: number, w: number, h: number): Point[] {
-      return [
-        { x, y },
-        { x: x + w / 2, y },
-        { x: x + w, y },
-        { x: x + w, y: y + h / 2 },
-        { x: x + w, y: y + h },
-        { x: x + w / 2, y: y + h },
-        { x, y: y + h },
-        { x, y: y + h / 2 },
-      ];
-    }
-
-    function getEventPoint(e: MouseEvent | TouchEvent): Point {
+    function getScreenPoint(e: MouseEvent | TouchEvent): Point {
       const canvas = canvasEl.current!;
       const rect = canvas.getBoundingClientRect();
       if ("touches" in e) {
@@ -444,6 +625,26 @@ export function Canvas({
       return { x: (e as MouseEvent).clientX - rect.left, y: (e as MouseEvent).clientY - rect.top };
     }
 
+    function getEventPoint(e: MouseEvent | TouchEvent): Point {
+      return screenToWorld(getScreenPoint(e), viewport);
+    }
+
+    function getTouchPinch(e: TouchEvent): { distance: number; center: Point } | null {
+      if (e.touches.length < 2) return null;
+      const canvas = canvasEl.current!;
+      const rect = canvas.getBoundingClientRect();
+      const a = e.touches[0];
+      const b = e.touches[1];
+      const ax = a.clientX - rect.left;
+      const ay = a.clientY - rect.top;
+      const bx = b.clientX - rect.left;
+      const by = b.clientY - rect.top;
+      return {
+        distance: Math.hypot(ax - bx, ay - by),
+        center: { x: (ax + bx) / 2, y: (ay + by) / 2 },
+      };
+    }
+
     function hitTestHandle(shape: Shape, pt: Point): number {
       const bounds = getShapeBounds(shape);
       if (!bounds) return -1;
@@ -451,6 +652,11 @@ export function Canvas({
       const cx = x + width / 2;
       const cy = y + height / 2;
       const rad = (shape.rotation * Math.PI) / 180;
+      // Handles are drawn at a constant screen size, so hit-test with the same
+      // world-space size they occupy at the current zoom.
+      const pad = SELECTION_PAD / viewport.scale;
+      const handle = HANDLE_SIZE / viewport.scale;
+      const rotateOffset = ROTATE_OFFSET / viewport.scale;
 
       function rotatePoint(p: Point): Point {
         const dx = p.x - cx;
@@ -463,15 +669,15 @@ export function Canvas({
 
       const rpt = rotatePoint(pt);
 
-      const rotateHandlePos = rotatePoint({ x: cx, y: y - 4 - ROTATE_OFFSET });
+      const rotateHandlePos = rotatePoint({ x: cx, y: y - pad - rotateOffset });
       const rdx = rpt.x - rotateHandlePos.x;
       const rdy = rpt.y - rotateHandlePos.y;
-      if (Math.sqrt(rdx * rdx + rdy * rdy) < HANDLE_SIZE) return 8;
+      if (Math.sqrt(rdx * rdx + rdy * rdy) < handle) return 8;
 
-      const handles = getHandlePositions(x - 4, y - 4, width + 8, height + 8);
+      const handles = getHandlePositions(x - pad, y - pad, width + pad * 2, height + pad * 2);
       for (let i = 0; i < handles.length; i++) {
         const h = handles[i];
-        if (Math.abs(rpt.x - h.x) < HANDLE_SIZE && Math.abs(rpt.y - h.y) < HANDLE_SIZE) {
+        if (Math.abs(rpt.x - h.x) < handle && Math.abs(rpt.y - h.y) < handle) {
           return i;
         }
       }
@@ -483,6 +689,30 @@ export function Canvas({
         commitText();
         return;
       }
+
+      // Two-finger touch: pinch-zoom and pan the viewport.
+      if ("touches" in e && (e as TouchEvent).touches.length >= 2) {
+        const pinch = getTouchPinch(e as TouchEvent);
+        if (pinch) {
+          pinchState.current = { ...pinch, viewport };
+          currentShape.current = null;
+          dragMode.current = "none";
+          isDrawing.current = false;
+          return;
+        }
+      }
+
+      // Middle mouse, or space held: pan the viewport.
+      const isPanGesture =
+        (!("touches" in e) && (e as MouseEvent).button === 1) || spacePressed.current;
+      if (isPanGesture) {
+        e.preventDefault();
+        panScreen.current = getScreenPoint(e);
+        dragMode.current = "pan";
+        isDrawing.current = true;
+        return;
+      }
+
       let pt = getEventPoint(e);
 
       if (activeTool === "select") {
@@ -575,6 +805,26 @@ export function Canvas({
     }
 
     function onPointerMove(e: MouseEvent | TouchEvent) {
+      // Pinch-zoom / two-finger pan.
+      if ("touches" in e && pinchState.current) {
+        const pinch = getTouchPinch(e as TouchEvent);
+        if (!pinch) return;
+        const start = pinchState.current;
+        const factor = start.distance > 0 ? pinch.distance / start.distance : 1;
+        const zoomed = setScaleAt(start.viewport, start.center, start.viewport.scale * factor);
+        setViewport(panBy(zoomed, pinch.center.x - start.center.x, pinch.center.y - start.center.y));
+        return;
+      }
+
+      // Desktop pan (middle mouse / space).
+      if (dragMode.current === "pan" && panScreen.current) {
+        const screen = getScreenPoint(e);
+        const from = panScreen.current;
+        panScreen.current = screen;
+        setViewport((vp) => panBy(vp, screen.x - from.x, screen.y - from.y));
+        return;
+      }
+
       if (!isDrawing.current) return;
       let pt = getEventPoint(e);
 
@@ -639,31 +889,22 @@ export function Canvas({
         currentShape.current = { ...currentShape.current, x2: pt.x, y2: pt.y } as LineShape;
       }
 
-      const canvas = canvasEl.current;
-      if (!canvas) return;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return;
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-      if (preferences.showGrid) {
-        ctx.fillStyle = isDarkMode ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.06)";
-        const size = preferences.gridSize;
-        for (let x = size; x < canvas.width; x += size) {
-          for (let y = size; y < canvas.height; y += size) {
-            ctx.beginPath();
-            ctx.arc(x, y, 1, 0, Math.PI * 2);
-            ctx.fill();
-          }
-        }
-      }
-
-      shapes.forEach((s) => renderShape(ctx, s));
-      if (currentShape.current) renderShape(ctx, currentShape.current);
+      paint(currentShape.current);
     }
 
     function onPointerUp(e: MouseEvent | TouchEvent) {
+      if ("touches" in e && (e as TouchEvent).touches.length < 2) {
+        pinchState.current = null;
+      }
+
       if (!isDrawing.current) return;
       isDrawing.current = false;
+
+      if (dragMode.current === "pan") {
+        panScreen.current = null;
+        dragMode.current = "none";
+        return;
+      }
 
       if (activeTool === "eraser") {
         dragMode.current = "none";
@@ -778,18 +1019,21 @@ export function Canvas({
     }
 
     const cursor =
-      activeTool === "pen" ? "crosshair"
+      spaceDown ? "grab"
+      : activeTool === "pen" ? "crosshair"
       : activeTool === "eraser" ? "cell"
       : activeTool === "text" ? "text"
       : activeTool === "select" ? "default"
       : "crosshair";
 
+    const textScreen = worldToScreen(textPos, viewport);
+
     return (
       <div ref={containerRef} className="w-full h-full relative">
         <canvas
           ref={canvasEl}
-          width={dimensions.width}
-          height={dimensions.height}
+          width={Math.round(dimensions.width * dimensions.dpr)}
+          height={Math.round(dimensions.height * dimensions.dpr)}
           style={{ cursor, touchAction: "none" }}
           className="absolute inset-0 w-full h-full"
           onMouseDown={onPointerDown}
@@ -812,15 +1056,51 @@ export function Canvas({
             onBlur={commitText}
             className="canvas-text-input"
             style={{
-              left: textPos.x,
-              top: textPos.y - 10,
-              fontSize: 18 + activeStrokeWidth * 1.5,
+              left: textScreen.x,
+              top: textScreen.y - 10 * viewport.scale,
+              fontSize: (18 + activeStrokeWidth * 1.5) * viewport.scale,
               color: activeColor,
               fontFamily: "Inter var, sans-serif",
             }}
             placeholder="Type here…"
           />
         )}
+
+        <div className="absolute bottom-4 right-4 z-10 flex items-center gap-0.5 rounded-xl border border-border-subtle bg-surface/80 px-1 py-1 shadow-lg backdrop-blur">
+          <button
+            type="button"
+            title="Zoom out (Ctrl -)"
+            onClick={() => zoomAtCenter(1 / 1.2)}
+            className="flex h-7 w-7 items-center justify-center rounded-lg text-text-muted transition-colors hover:bg-canvas hover:text-text-main"
+          >
+            <Minus size={14} weight="bold" />
+          </button>
+          <button
+            type="button"
+            title="Reset to 100% (Ctrl 0)"
+            onClick={resetZoom}
+            className="h-7 min-w-12 rounded-lg px-1 text-xs font-bold text-text-muted transition-colors hover:bg-canvas hover:text-text-main"
+          >
+            {Math.round(viewport.scale * 100)}%
+          </button>
+          <button
+            type="button"
+            title="Zoom in (Ctrl +)"
+            onClick={() => zoomAtCenter(1.2)}
+            className="flex h-7 w-7 items-center justify-center rounded-lg text-text-muted transition-colors hover:bg-canvas hover:text-text-main"
+          >
+            <Plus size={14} weight="bold" />
+          </button>
+          <div className="mx-0.5 h-4 w-px bg-border-subtle" />
+          <button
+            type="button"
+            title="Fit to content (Ctrl 1)"
+            onClick={fitView}
+            className="flex h-7 w-7 items-center justify-center rounded-lg text-text-muted transition-colors hover:bg-canvas hover:text-text-main"
+          >
+            <CornersOut size={14} weight="bold" />
+          </button>
+        </div>
       </div>
     );
   }
