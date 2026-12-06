@@ -57,7 +57,11 @@ export function zoomAt(vp: Viewport, anchor: Point, factor: number): Viewport {
 }
 
 /** Set an absolute scale while keeping `anchor` fixed on screen. */
-export function setScaleAt(vp: Viewport, anchor: Point, scale: number): Viewport {
+export function setScaleAt(
+  vp: Viewport,
+  anchor: Point,
+  scale: number,
+): Viewport {
   const next = clampScale(scale);
   if (next === vp.scale) return vp;
   const world = screenToWorld(anchor, vp);
@@ -85,13 +89,16 @@ export function boundsIntersect(a: Bounds, b: Bounds): boolean {
 }
 
 /** Axis-aligned bounds enclosing every shape, or null when there are none. */
-export function getContentBounds(shapes: readonly Shape[]): Bounds | null {
+export function getContentBounds(
+  shapes: readonly Shape[],
+  boundsOf: (shape: Shape) => Bounds | null = getShapeBounds,
+): Bounds | null {
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
   for (const shape of shapes) {
-    const b = getShapeBounds(shape);
+    const b = boundsOf(shape);
     if (!b) continue;
     if (b.x < minX) minX = b.x;
     if (b.y < minY) minY = b.y;
@@ -99,7 +106,12 @@ export function getContentBounds(shapes: readonly Shape[]): Bounds | null {
     if (b.y + b.height > maxY) maxY = b.y + b.height;
   }
   if (minX === Infinity) return null;
-  return { x: minX, y: minY, width: maxX - minX || 1, height: maxY - minY || 1 };
+  return {
+    x: minX,
+    y: minY,
+    width: maxX - minX || 1,
+    height: maxY - minY || 1,
+  };
 }
 
 /**
@@ -112,7 +124,8 @@ export function isShapeVisible(shape: Shape, visible: Bounds): boolean {
   if (!b) return false;
   const cx = b.x + b.width / 2;
   const cy = b.y + b.height / 2;
-  const radius = Math.hypot(b.width, b.height) / 2 + Math.abs(shape.strokeWidth) + 2;
+  const radius =
+    Math.hypot(b.width, b.height) / 2 + Math.abs(shape.strokeWidth) + 2;
   const nx = Math.max(visible.x, Math.min(cx, visible.x + visible.width));
   const ny = Math.max(visible.y, Math.min(cy, visible.y + visible.height));
   const dx = cx - nx;
@@ -127,7 +140,10 @@ export function fitToContent(
   padding = 64,
 ): Viewport {
   if (!content || size.width <= 0 || size.height <= 0) return DEFAULT_VIEWPORT;
-  const pad = Math.max(0, Math.min(padding, Math.min(size.width, size.height) / 4));
+  const pad = Math.max(
+    0,
+    Math.min(padding, Math.min(size.width, size.height) / 4),
+  );
   const availableW = Math.max(1, size.width - pad * 2);
   const availableH = Math.max(1, size.height - pad * 2);
   const scale = clampScale(
