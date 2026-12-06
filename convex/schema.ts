@@ -16,6 +16,9 @@ const applicationTables = {
       autoSave: v.boolean(),
       theme: v.optional(v.union(v.literal("dark"), v.literal("light"))),
     }),
+    // Millisecond timestamp of the last content or metadata change. Optional so
+    // drawings created before it existed stay valid.
+    updatedAt: v.optional(v.number()),
   }).index("by_ownerId", ["ownerId"]),
 
   shapes: defineTable({
