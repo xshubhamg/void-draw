@@ -16,7 +16,12 @@ export type CanvasAction =
   | { type: "SELECT"; id: string | null }
   | { type: "DELETE_SELECTED" }
   | { type: "CLEAR" }
-  | { type: "RESET"; shapes?: Shape[]; history?: Shape[][]; historyIndex?: number };
+  | {
+      type: "RESET";
+      shapes?: Shape[];
+      history?: Shape[][];
+      historyIndex?: number;
+    };
 
 export const initialCanvasState: CanvasState = {
   shapes: [],
@@ -25,31 +30,34 @@ export const initialCanvasState: CanvasState = {
   selectedId: null,
 };
 
-export function canvasReducer(state: CanvasState, action: CanvasAction): CanvasState {
+/** Undo depth. Keeps memory bounded on long sessions. */
+export const MAX_HISTORY = 100;
+
+/** Record a new snapshot, dropping the oldest entry once the cap is reached. */
+function withSnapshot(state: CanvasState, shapes: Shape[]): CanvasState {
+  const next = state.history.slice(0, state.historyIndex + 1);
+  next.push(shapes);
+  const history =
+    next.length > MAX_HISTORY ? next.slice(next.length - MAX_HISTORY) : next;
+  return { ...state, shapes, history, historyIndex: history.length - 1 };
+}
+
+export function canvasReducer(
+  state: CanvasState,
+  action: CanvasAction,
+): CanvasState {
   switch (action.type) {
     case "SET_SHAPES":
       return { ...state, shapes: action.shapes };
-    case "PUSH_HISTORY": {
-      const nextHistory = state.history.slice(0, state.historyIndex + 1);
-      nextHistory.push(action.shapes);
-      return {
-        ...state,
-        shapes: action.shapes,
-        history: nextHistory,
-        historyIndex: nextHistory.length - 1,
-      };
-    }
+    case "PUSH_HISTORY":
+      return withSnapshot(state, action.shapes);
     case "ADD_SHAPES": {
       if (action.shapes.length === 0) return state;
-      const nextShapes = [...state.shapes, ...action.shapes];
-      const nextHistory = state.history.slice(0, state.historyIndex + 1);
-      nextHistory.push(nextShapes);
+      const next = withSnapshot(state, [...state.shapes, ...action.shapes]);
       return {
-        ...state,
-        shapes: nextShapes,
-        history: nextHistory,
-        historyIndex: nextHistory.length - 1,
-        selectedId: action.selectId !== undefined ? action.selectId : state.selectedId,
+        ...next,
+        selectedId:
+          action.selectId !== undefined ? action.selectId : state.selectedId,
       };
     }
     case "UNDO": {
@@ -80,28 +88,16 @@ export function canvasReducer(state: CanvasState, action: CanvasAction): CanvasS
       return { ...state, selectedId: action.id };
     case "DELETE_SELECTED": {
       if (!state.selectedId) return state;
-      const newShapes = state.shapes.filter((s) => s.id !== state.selectedId);
-      const nextHistory = state.history.slice(0, state.historyIndex + 1);
-      nextHistory.push(newShapes);
       return {
-        ...state,
-        shapes: newShapes,
-        history: nextHistory,
-        historyIndex: nextHistory.length - 1,
+        ...withSnapshot(
+          state,
+          state.shapes.filter((s) => s.id !== state.selectedId),
+        ),
         selectedId: null,
       };
     }
-    case "CLEAR": {
-      const nextHistory = state.history.slice(0, state.historyIndex + 1);
-      nextHistory.push([]);
-      return {
-        ...state,
-        shapes: [],
-        history: nextHistory,
-        historyIndex: nextHistory.length - 1,
-        selectedId: null,
-      };
-    }
+    case "CLEAR":
+      return { ...withSnapshot(state, []), selectedId: null };
     case "RESET":
       return {
         ...state,

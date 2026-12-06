@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { canvasReducer, initialCanvasState, type CanvasState } from "./canvasReducer";
+import {
+  canvasReducer,
+  initialCanvasState,
+  MAX_HISTORY,
+  type CanvasState,
+} from "./canvasReducer";
 import { RectShape, Shape } from "./types";
 
 function makeRect(id: string, x = 0, y = 0): RectShape {
@@ -62,7 +67,9 @@ describe("canvasReducer", () => {
     const atStart = canvasReducer(initialCanvasState, { type: "UNDO" });
     expect(atStart).toBe(initialCanvasState);
 
-    const atEnd = canvasReducer(push(initialCanvasState, [a]), { type: "REDO" });
+    const atEnd = canvasReducer(push(initialCanvasState, [a]), {
+      type: "REDO",
+    });
     expect(atEnd.historyIndex).toBe(1);
   });
 
@@ -115,7 +122,11 @@ describe("canvasReducer", () => {
 
   test("ADD_SHAPES appends, records history, and can select the new shape", () => {
     let state = push(initialCanvasState, [a]);
-    state = canvasReducer(state, { type: "ADD_SHAPES", shapes: [b, c], selectId: "c" });
+    state = canvasReducer(state, {
+      type: "ADD_SHAPES",
+      shapes: [b, c],
+      selectId: "c",
+    });
     expect(state.shapes).toEqual([a, b, c]);
     expect(state.selectedId).toBe("c");
     expect(state.history.at(-1)).toEqual([a, b, c]);
@@ -132,18 +143,38 @@ describe("canvasReducer", () => {
 
   test("ADD_SHAPES with no shapes is a no-op", () => {
     const state = push(initialCanvasState, [a]);
-    expect(canvasReducer(state, { type: "ADD_SHAPES", shapes: [] })).toBe(state);
+    expect(canvasReducer(state, { type: "ADD_SHAPES", shapes: [] })).toBe(
+      state,
+    );
   });
 
   test("ADD_SHAPES is undoable", () => {
     let state = push(initialCanvasState, [a]);
-    state = canvasReducer(state, { type: "ADD_SHAPES", shapes: [b], selectId: "b" });
+    state = canvasReducer(state, {
+      type: "ADD_SHAPES",
+      shapes: [b],
+      selectId: "b",
+    });
     state = canvasReducer(state, { type: "UNDO" });
     expect(state.shapes).toEqual([a]);
   });
 
+  test("history is capped so a long session stays bounded", () => {
+    let state = initialCanvasState;
+    const count = MAX_HISTORY + 20;
+    for (let i = 0; i < count; i++) state = push(state, [makeRect(`s${i}`)]);
+
+    expect(state.history.length).toBe(MAX_HISTORY);
+    expect(state.historyIndex).toBe(MAX_HISTORY - 1);
+
+    const undone = canvasReducer(state, { type: "UNDO" });
+    expect(undone.shapes).toEqual([makeRect(`s${count - 2}`)]);
+  });
+
   test("unknown actions return the same state", () => {
-    const action = { type: "NOPE" } as unknown as Parameters<typeof canvasReducer>[1];
+    const action = { type: "NOPE" } as unknown as Parameters<
+      typeof canvasReducer
+    >[1];
     expect(canvasReducer(initialCanvasState, action)).toBe(initialCanvasState);
   });
 });
