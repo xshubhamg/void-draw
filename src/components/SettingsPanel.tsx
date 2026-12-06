@@ -1,25 +1,29 @@
-import { 
-  X, 
+import {
+  X,
   Gear,
   GridFour,
   Magnet,
   Selection,
   TextAa,
-  FloppyDisk,
   Check,
   Sun,
   Moon,
   Palette,
 } from "@phosphor-icons/react";
 import { m, AnimatePresence } from "framer-motion";
-import { UserPreferences } from "../canvas/types";
+import { UserPreferences, SaveStatus } from "../canvas/types";
 
 interface SettingsPanelProps {
   isOpen: boolean;
   onClose: () => void;
   preferences: UserPreferences;
-  updatePreference: <K extends keyof UserPreferences>(key: K, value: UserPreferences[K]) => void;
+  updatePreference: <K extends keyof UserPreferences>(
+    key: K,
+    value: UserPreferences[K],
+  ) => void;
   updatedAt: number;
+  saveStatus: SaveStatus;
+  onRetry: () => void;
 }
 
 export function SettingsPanel({
@@ -28,6 +32,8 @@ export function SettingsPanel({
   preferences,
   updatePreference,
   updatedAt,
+  saveStatus,
+  onRetry,
 }: SettingsPanelProps) {
   return (
     <AnimatePresence>
@@ -52,11 +58,14 @@ export function SettingsPanel({
                 <Gear size={18} weight="fill" className="text-primary" />
                 Preferences
               </h3>
-              <button onClick={onClose} className="text-text-muted hover:text-text-main">
+              <button
+                onClick={onClose}
+                className="text-text-muted hover:text-text-main"
+              >
                 <X size={18} />
               </button>
             </div>
-            
+
             <div className="flex-1 overflow-y-auto p-4 space-y-6">
               {/* Theme Settings */}
               <div className="space-y-3">
@@ -70,12 +79,16 @@ export function SettingsPanel({
                       key={t}
                       onClick={() => updatePreference("theme", t)}
                       className={`p-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-2 border-2 transition-all ${
-                        preferences.theme === t 
-                          ? 'border-primary bg-primary/5 text-primary' 
-                          : 'border-transparent bg-canvas/50 hover:border-border-subtle'
+                        preferences.theme === t
+                          ? "border-primary bg-primary/5 text-primary"
+                          : "border-transparent bg-canvas/50 hover:border-border-subtle"
                       }`}
                     >
-                      {t === "dark" ? <Moon size={16} weight="fill" /> : <Sun size={16} weight="fill" />}
+                      {t === "dark" ? (
+                        <Moon size={16} weight="fill" />
+                      ) : (
+                        <Sun size={16} weight="fill" />
+                      )}
                       <span className="capitalize">{t}</span>
                     </button>
                   ))}
@@ -91,11 +104,13 @@ export function SettingsPanel({
                 <div className="space-y-2">
                   <div className="flex items-center justify-between p-2 rounded-xl bg-canvas/50 border border-transparent hover:border-border-subtle transition-all">
                     <span className="text-xs font-medium">Show Background</span>
-                    <button 
-                      onClick={() => updatePreference("showGrid", !preferences.showGrid)}
-                      className={`w-10 h-5 rounded-full transition-colors relative ${preferences.showGrid ? 'bg-primary' : 'bg-border-subtle'}`}
+                    <button
+                      onClick={() =>
+                        updatePreference("showGrid", !preferences.showGrid)
+                      }
+                      className={`w-10 h-5 rounded-full transition-colors relative ${preferences.showGrid ? "bg-primary" : "bg-border-subtle"}`}
                     >
-                      <m.div 
+                      <m.div
                         animate={{ x: preferences.showGrid ? 22 : 2 }}
                         className="absolute top-1 w-3 h-3 bg-white rounded-full"
                       />
@@ -105,17 +120,21 @@ export function SettingsPanel({
                     <>
                       <div className="space-y-2 px-1">
                         <div className="flex items-center justify-between">
-                          <span className="text-[10px] font-bold text-text-muted uppercase">Pattern</span>
+                          <span className="text-[10px] font-bold text-text-muted uppercase">
+                            Pattern
+                          </span>
                         </div>
                         <div className="grid grid-cols-3 gap-1">
                           {(["dots", "lines", "none"] as const).map((p) => (
                             <button
                               key={p}
-                              onClick={() => updatePreference("backgroundPattern", p)}
+                              onClick={() =>
+                                updatePreference("backgroundPattern", p)
+                              }
                               className={`p-1.5 rounded-lg text-[10px] font-bold capitalize border-2 transition-all ${
-                                preferences.backgroundPattern === p 
-                                  ? 'border-primary bg-primary/5 text-primary' 
-                                  : 'border-transparent bg-canvas/50'
+                                preferences.backgroundPattern === p
+                                  ? "border-primary bg-primary/5 text-primary"
+                                  : "border-transparent bg-canvas/50"
                               }`}
                             >
                               {p}
@@ -125,10 +144,18 @@ export function SettingsPanel({
                       </div>
                       <div className="flex items-center justify-between p-2 rounded-xl bg-canvas/50 border border-transparent hover:border-border-subtle transition-all">
                         <span className="text-xs font-medium">Grid Size</span>
-                        <input 
-                          type="range" min="12" max="64" step="4" 
+                        <input
+                          type="range"
+                          min="12"
+                          max="64"
+                          step="4"
                           value={preferences.gridSize}
-                          onChange={(e) => updatePreference("gridSize", parseInt(e.target.value))}
+                          onChange={(e) =>
+                            updatePreference(
+                              "gridSize",
+                              parseInt(e.target.value),
+                            )
+                          }
                           className="w-24 accent-primary"
                         />
                       </div>
@@ -138,11 +165,13 @@ export function SettingsPanel({
                     <span className="text-xs font-medium flex items-center gap-1">
                       <Magnet size={14} /> Snap to Grid
                     </span>
-                    <button 
-                      onClick={() => updatePreference("snapToGrid", !preferences.snapToGrid)}
-                      className={`w-10 h-5 rounded-full transition-colors relative ${preferences.snapToGrid ? 'bg-primary' : 'bg-border-subtle'}`}
+                    <button
+                      onClick={() =>
+                        updatePreference("snapToGrid", !preferences.snapToGrid)
+                      }
+                      className={`w-10 h-5 rounded-full transition-colors relative ${preferences.snapToGrid ? "bg-primary" : "bg-border-subtle"}`}
                     >
-                      <m.div 
+                      <m.div
                         animate={{ x: preferences.snapToGrid ? 22 : 2 }}
                         className="absolute top-1 w-3 h-3 bg-white rounded-full"
                       />
@@ -163,9 +192,9 @@ export function SettingsPanel({
                       key={s}
                       onClick={() => updatePreference("defaultStrokeStyle", s)}
                       className={`p-2 rounded-xl text-xs font-medium border-2 transition-all capitalize ${
-                        preferences.defaultStrokeStyle === s 
-                          ? 'border-primary bg-primary/5 text-primary' 
-                          : 'border-transparent bg-canvas/50 hover:border-border-subtle'
+                        preferences.defaultStrokeStyle === s
+                          ? "border-primary bg-primary/5 text-primary"
+                          : "border-transparent bg-canvas/50 hover:border-border-subtle"
                       }`}
                     >
                       {s}
@@ -181,48 +210,44 @@ export function SettingsPanel({
                   Default Font
                 </div>
                 <div className="grid grid-cols-2 gap-2">
-                  {(["sans", "serif", "mono", "handwritten"] as const).map((font) => (
-                    <button
-                      key={font}
-                      onClick={() => updatePreference("defaultFont", font)}
-                      className={`p-2 rounded-xl text-xs font-medium border-2 transition-all capitalize ${
-                        preferences.defaultFont === font 
-                          ? 'border-primary bg-primary/5 text-primary' 
-                          : 'border-transparent bg-canvas/50 hover:border-border-subtle'
-                      }`}
-                    >
-                      {font}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* General Settings */}
-              <div className="space-y-3">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-text-muted flex items-center gap-2">
-                  <FloppyDisk size={14} />
-                  System
-                </div>
-                <div className="flex items-center justify-between p-2 rounded-xl bg-canvas/50 border border-transparent hover:border-border-subtle transition-all">
-                  <span className="text-xs font-medium">Auto-save to Local</span>
-                  <button 
-                    onClick={() => updatePreference("autoSave", !preferences.autoSave)}
-                    className={`w-10 h-5 rounded-full transition-colors relative ${preferences.autoSave ? 'bg-primary' : 'bg-border-subtle'}`}
-                  >
-                    <m.div 
-                      animate={{ x: preferences.autoSave ? 22 : 2 }}
-                      className="absolute top-1 w-3 h-3 bg-white rounded-full"
-                    />
-                  </button>
+                  {(["sans", "serif", "mono", "handwritten"] as const).map(
+                    (font) => (
+                      <button
+                        key={font}
+                        onClick={() => updatePreference("defaultFont", font)}
+                        className={`p-2 rounded-xl text-xs font-medium border-2 transition-all capitalize ${
+                          preferences.defaultFont === font
+                            ? "border-primary bg-primary/5 text-primary"
+                            : "border-transparent bg-canvas/50 hover:border-border-subtle"
+                        }`}
+                      >
+                        {font}
+                      </button>
+                    ),
+                  )}
                 </div>
               </div>
             </div>
-            
+
             <div className="p-4 bg-canvas/30 text-[10px] text-text-muted flex justify-between items-center">
-              <span suppressHydrationWarning>Last updated: {new Date(updatedAt).toLocaleTimeString()}</span>
-              <span className="flex items-center gap-1 text-green-500 font-bold">
-                <Check size={10} weight="bold" /> SAVED
+              <span>
+                Last updated: {new Date(updatedAt).toLocaleTimeString()}
               </span>
+              {saveStatus === "error" ? (
+                <button
+                  onClick={onRetry}
+                  className="flex items-center gap-1 font-bold text-red-500 hover:underline"
+                >
+                  <Check size={10} weight="bold" /> NOT SAVED · RETRY
+                </button>
+              ) : (
+                <span
+                  className={`flex items-center gap-1 font-bold ${saveStatus === "saving" ? "text-text-muted" : "text-green-500"}`}
+                >
+                  <Check size={10} weight="bold" />
+                  {saveStatus === "saving" ? "SAVING…" : "SAVED"}
+                </span>
+              )}
             </div>
           </m.div>
         </>

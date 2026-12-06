@@ -1,6 +1,6 @@
-import { 
-  ArrowCounterClockwise, 
-  ArrowClockwise, 
+import {
+  ArrowCounterClockwise,
+  ArrowClockwise,
   DownloadSimple,
   PencilCircle,
   Gear,
@@ -9,6 +9,7 @@ import {
 } from "@phosphor-icons/react";
 import { m } from "framer-motion";
 import { SignOutButton } from "../SignOutButton";
+import { SaveStatus } from "../canvas/types";
 
 interface HeaderProps {
   name: string;
@@ -23,6 +24,7 @@ interface HeaderProps {
   onToggleSettings: () => void;
   isSettingsOpen: boolean;
   onOpenAuth: () => void;
+  saveStatus: SaveStatus;
 }
 
 export function Header({
@@ -38,9 +40,10 @@ export function Header({
   onToggleSettings,
   isSettingsOpen,
   onOpenAuth,
+  saveStatus,
 }: HeaderProps) {
   return (
-    <m.div 
+    <m.div
       initial={{ y: -20, opacity: 0 }}
       animate={{ y: 0, opacity: 1 }}
       transition={{ duration: 0.5, ease: "easeOut" }}
@@ -51,8 +54,12 @@ export function Header({
           <PencilCircle size={20} weight="fill" className="text-white" />
         </div>
         <div className="flex items-center gap-2 overflow-hidden">
-          <span className="font-bold tracking-tight text-text-main text-base hidden sm:inline">voiddraw</span>
-          <span className="text-border-subtle font-light text-xl hidden sm:inline">/</span>
+          <span className="font-bold tracking-tight text-text-main text-base hidden sm:inline">
+            voiddraw
+          </span>
+          <span className="text-border-subtle font-light text-xl hidden sm:inline">
+            /
+          </span>
           <input
             type="text"
             value={name}
@@ -60,9 +67,14 @@ export function Header({
             className="bg-transparent border-none outline-none font-medium text-sm text-text-muted hover:text-text-main focus:text-text-main transition-colors w-32 sm:w-48 truncate"
             placeholder="Project name..."
           />
+          {saveStatus === "error" && (
+            <span className="text-[10px] font-bold text-red-500 whitespace-nowrap">
+              NOT SAVED
+            </span>
+          )}
         </div>
       </div>
-      
+
       <div className="flex items-center gap-1 sm:gap-2">
         <div className="flex items-center bg-canvas/50 rounded-xl p-1 gap-0.5">
           <button
@@ -82,7 +94,7 @@ export function Header({
             <ArrowClockwise size={18} weight="bold" />
           </button>
         </div>
-        
+
         <div className="flex items-center gap-1 sm:gap-2 ml-1 sm:ml-2">
           {isAuthenticated && (
             <button
@@ -102,11 +114,11 @@ export function Header({
             <DownloadSimple size={16} weight="bold" />
             <span className="hidden sm:inline">Export</span>
           </button>
-          
+
           <button
             onClick={onToggleSettings}
             title="Settings"
-            className={`p-1.5 rounded-lg transition-all ${isSettingsOpen ? 'bg-primary/10 text-primary' : 'text-text-muted hover:bg-canvas hover:text-text-main'}`}
+            className={`p-1.5 rounded-lg transition-all ${isSettingsOpen ? "bg-primary/10 text-primary" : "text-text-muted hover:bg-canvas hover:text-text-main"}`}
           >
             <Gear size={20} weight={isSettingsOpen ? "fill" : "bold"} />
           </button>
