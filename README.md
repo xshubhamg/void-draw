@@ -1,19 +1,20 @@
 # Void Draw
 
-Void Draw is a high-performance, real-time collaborative drawing application built with React, Convex, and Tailwind CSS.
+Void Draw is a high-performance drawing application built with React, Convex, and Tailwind CSS.
 
 ![Void Draw Interface](assets/voiddraw-2.png)
 
 ## Overview
 
-Void Draw provides a modern canvas experience for individual work and collaborative sessions. It includes a custom rendering engine, real-time synchronization, authentication support, and export tools.
+Void Draw provides a modern canvas experience for individual work. It includes a custom rendering engine, cloud sync for signed-in users, authentication support, and export tools.
 
 ## Key Features
 
-- Real-time collaboration with instant synchronization across connected clients.
+- Cloud-synced drawings for signed-in users (each drawing has exactly one owner; sharing is not implemented).
 - Infinite canvas with smooth pan and zoom, HiDPI-crisp rendering, and viewport culling for large drawings.
 - Object editing: duplicate, a copy/cut/paste clipboard (`Ctrl`/`Cmd` `D`, `C`, `X`, `V`), and z-order control (`Ctrl`/`Cmd` `[` / `]`, add `Shift` to jump to back/front). Duplicates, pastes, and stacking order all persist.
 - Advanced canvas tools for freehand drawing, geometric shapes, and styled elements.
+- A built-in sticker library: 121 hand-drawn crayon stickers by [Trazo](https://github.com/AdityaKodez/trazo), placed as normal canvas objects (move, resize, rotate, undo, PDF export).
 - Configurable grid system with adjustable size, visibility toggle, and snap-to-grid support.
 - Authentication with email/password sessions via Convex Auth.
 - PDF export that follows the content bounds, independent of the current zoom.
@@ -42,8 +43,8 @@ Void Draw provides a modern canvas experience for individual work and collaborat
 
 ## Screenshots
 
-| Workspace | Tools |
-| :---: | :---: |
+|              Workspace              |              Tools              |
+| :---------------------------------: | :-----------------------------: |
 | ![Workspace](assets/voiddraw-1.png) | ![Tools](assets/voiddraw-2.png) |
 
 ## Getting Started
@@ -140,11 +141,10 @@ optimization results, and regression thresholds.
 │   │   ├── shapeOps.ts     # Pure move/clone shape transforms
 │   │   ├── ordering.ts     # Z-order operations
 │   │   ├── viewport.ts     # Pan/zoom transform math
+│   │   ├── syncPlan.ts     # Diff used to sync undo/redo
 │   │   └── Toolbar.tsx
-│   ├── lib/            # Shared utilities
 │   └── App.tsx
-├── public/             # Static assets
-└── tailwind.config.js
+└── index.html
 ```
 
 ## Deployment
@@ -162,3 +162,5 @@ Configure your production deployment in the Convex Dashboard.
 ## License
 
 Distributed under the MIT License. See `LICENSE` for details.
+
+Sticker artwork comes from [Trazo](https://github.com/AdityaKodez/trazo) (`trazo-stickers`), MIT © Aditya Ojha.
