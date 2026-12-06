@@ -1,4 +1,14 @@
-import { Shape, PenShape, RectShape, EllipseShape, LineShape, TextShape, Point } from "./types";
+import {
+  Shape,
+  PenShape,
+  RectShape,
+  EllipseShape,
+  LineShape,
+  TextShape,
+  Point,
+} from "./types";
+import type { Bounds } from "./viewport";
+import { renderSticker } from "./stickerRender";
 
 export function renderShape(ctx: CanvasRenderingContext2D, shape: Shape) {
   ctx.save();
@@ -42,6 +52,9 @@ export function renderShape(ctx: CanvasRenderingContext2D, shape: Shape) {
     case "text":
       renderText(ctx, shape);
       break;
+    case "sticker":
+      renderSticker(ctx, shape);
+      break;
   }
 
   ctx.restore();
@@ -56,7 +69,10 @@ function renderPen(ctx: CanvasRenderingContext2D, shape: PenShape) {
     const my = (shape.points[i].y + shape.points[i + 1].y) / 2;
     ctx.quadraticCurveTo(shape.points[i].x, shape.points[i].y, mx, my);
   }
-  ctx.lineTo(shape.points[shape.points.length - 1].x, shape.points[shape.points.length - 1].y);
+  ctx.lineTo(
+    shape.points[shape.points.length - 1].x,
+    shape.points[shape.points.length - 1].y,
+  );
   ctx.stroke();
 }
 
@@ -68,7 +84,15 @@ function renderRect(ctx: CanvasRenderingContext2D, shape: RectShape) {
 
 function renderEllipse(ctx: CanvasRenderingContext2D, shape: EllipseShape) {
   ctx.beginPath();
-  ctx.ellipse(shape.cx, shape.cy, Math.max(1, shape.rx), Math.max(1, shape.ry), 0, 0, Math.PI * 2);
+  ctx.ellipse(
+    shape.cx,
+    shape.cy,
+    Math.max(1, shape.rx),
+    Math.max(1, shape.ry),
+    0,
+    0,
+    Math.PI * 2,
+  );
   ctx.stroke();
 }
 
@@ -82,17 +106,20 @@ function renderLine(ctx: CanvasRenderingContext2D, shape: LineShape) {
 function renderText(ctx: CanvasRenderingContext2D, shape: TextShape) {
   const families = {
     sans: '"Inter var", Inter, sans-serif',
-    serif: 'Georgia, serif',
-    mono: 'ui-monospace, monospace',
+    serif: "Georgia, serif",
+    mono: "ui-monospace, monospace",
     handwritten: '"Comic Sans MS", cursive',
   };
-  const family = families[shape.fontFamily as keyof typeof families] || families.sans;
+  const family =
+    families[shape.fontFamily as keyof typeof families] || families.sans;
   ctx.font = `${shape.fontSize}px ${family}`;
   ctx.fillStyle = shape.color;
   ctx.fillText(shape.text, shape.x, shape.y);
 }
 
-export function getShapeBounds(shape: Shape): { x: number; y: number; width: number; height: number } | null {
+export function getShapeBounds(
+  shape: Shape,
+): { x: number; y: number; width: number; height: number } | null {
   switch (shape.type) {
     case "pen": {
       const points = shape.points;
@@ -112,22 +139,76 @@ export function getShapeBounds(shape: Shape): { x: number; y: number; width: num
         if (p.y < minY) minY = p.y;
         if (p.y > maxY) maxY = p.y;
       }
-      return { x: minX, y: minY, width: maxX - minX || 1, height: maxY - minY || 1 };
+      return {
+        x: minX,
+        y: minY,
+        width: maxX - minX || 1,
+        height: maxY - minY || 1,
+      };
     }
     case "rect":
-      return { x: shape.x, y: shape.y, width: shape.width, height: shape.height };
+      return {
+        x: shape.x,
+        y: shape.y,
+        width: shape.width,
+        height: shape.height,
+      };
     case "ellipse":
-      return { x: shape.cx - shape.rx, y: shape.cy - shape.ry, width: shape.rx * 2, height: shape.ry * 2 };
+      return {
+        x: shape.cx - shape.rx,
+        y: shape.cy - shape.ry,
+        width: shape.rx * 2,
+        height: shape.ry * 2,
+      };
     case "line": {
       const minX = Math.min(shape.x1, shape.x2);
       const minY = Math.min(shape.y1, shape.y2);
       const maxX = Math.max(shape.x1, shape.x2);
       const maxY = Math.max(shape.y1, shape.y2);
-      return { x: minX, y: minY, width: maxX - minX || 1, height: maxY - minY || 1 };
+      return {
+        x: minX,
+        y: minY,
+        width: maxX - minX || 1,
+        height: maxY - minY || 1,
+      };
     }
     case "text":
-      return { x: shape.x, y: shape.y - shape.fontSize, width: shape.text.length * shape.fontSize * 0.6, height: shape.fontSize * 1.4 };
+      return {
+        x: shape.x,
+        y: shape.y - shape.fontSize,
+        width: shape.text.length * shape.fontSize * 0.6,
+        height: shape.fontSize * 1.4,
+      };
+    case "sticker":
+      return {
+        x: shape.x,
+        y: shape.y,
+        width: shape.size,
+        height: shape.size,
+      };
   }
+}
+
+/**
+ * Axis-aligned bounds of the shape as it actually renders, including rotation.
+ * Used by export, where the unrotated bounds would crop rotated corners.
+ */
+export function getShapeRenderBounds(shape: Shape): Bounds | null {
+  const bounds = getShapeBounds(shape);
+  if (!bounds) return null;
+  const rad = (shape.rotation * Math.PI) / 180;
+  if (!rad) return bounds;
+  const cx = bounds.x + bounds.width / 2;
+  const cy = bounds.y + bounds.height / 2;
+  const halfW =
+    (Math.abs(bounds.width * Math.cos(rad)) +
+      Math.abs(bounds.height * Math.sin(rad))) /
+    2;
+  const halfH =
+    (Math.abs(bounds.width * Math.sin(rad)) +
+      Math.abs(bounds.height * Math.cos(rad))) /
+    2;
+  return { x: cx - halfW, y: cy - halfH, width: halfW * 2, height: halfH * 2 };
 }
 
 export function hitTestShape(shape: Shape, pt: Point): boolean {
@@ -149,7 +230,8 @@ export function hitTestShape(shape: Shape, pt: Point): boolean {
   switch (shape.type) {
     case "pen": {
       for (let i = 0; i < shape.points.length - 1; i++) {
-        if (distToSegment(lpt, shape.points[i], shape.points[i + 1]) < pad) return true;
+        if (distToSegment(lpt, shape.points[i], shape.points[i + 1]) < pad)
+          return true;
       }
       return false;
     }
@@ -163,8 +245,13 @@ export function hitTestShape(shape: Shape, pt: Point): boolean {
       const nearRight = Math.abs(lpt.x - (x + width)) < pad;
       const nearTop = Math.abs(lpt.y - y) < pad;
       const nearBottom = Math.abs(lpt.y - (y + height)) < pad;
-      return nearLeft || nearRight || nearTop || nearBottom ||
-        (lpt.x >= x && lpt.x <= x + width && lpt.y >= y && lpt.y <= y + height);
+      return (
+        nearLeft ||
+        nearRight ||
+        nearTop ||
+        nearBottom ||
+        (lpt.x >= x && lpt.x <= x + width && lpt.y >= y && lpt.y <= y + height)
+      );
     }
     case "ellipse": {
       const nx = (lpt.x - shape.cx) / (shape.rx + pad);
@@ -172,10 +259,30 @@ export function hitTestShape(shape: Shape, pt: Point): boolean {
       return nx * nx + ny * ny <= 1;
     }
     case "line":
-      return distToSegment(lpt, { x: shape.x1, y: shape.y1 }, { x: shape.x2, y: shape.y2 }) < pad;
+      return (
+        distToSegment(
+          lpt,
+          { x: shape.x1, y: shape.y1 },
+          { x: shape.x2, y: shape.y2 },
+        ) < pad
+      );
     case "text": {
       const { x, y, width, height } = bounds;
-      return lpt.x >= x - pad && lpt.x <= x + width + pad && lpt.y >= y - pad && lpt.y <= y + height + pad;
+      return (
+        lpt.x >= x - pad &&
+        lpt.x <= x + width + pad &&
+        lpt.y >= y - pad &&
+        lpt.y <= y + height + pad
+      );
+    }
+    case "sticker": {
+      const { x, y, size } = shape;
+      return (
+        lpt.x >= x - pad &&
+        lpt.x <= x + size + pad &&
+        lpt.y >= y - pad &&
+        lpt.y <= y + size + pad
+      );
     }
   }
 }

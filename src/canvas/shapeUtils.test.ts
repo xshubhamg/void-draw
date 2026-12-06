@@ -6,9 +6,14 @@ import {
   Point,
   RectShape,
   Shape,
+  StickerShape,
   TextShape,
 } from "./types";
-import { getShapeBounds, hitTestShape } from "./shapeUtils";
+import {
+  getShapeBounds,
+  getShapeRenderBounds,
+  hitTestShape,
+} from "./shapeUtils";
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -66,6 +71,23 @@ function text(
   return { ...base, type: "text", x, y, text: value, fontSize, ...overrides };
 }
 
+function sticker(
+  x: number,
+  y: number,
+  size: number,
+  overrides: Partial<StickerShape> = {},
+): StickerShape {
+  return {
+    ...base,
+    type: "sticker",
+    stickerId: "heart-cat",
+    x,
+    y,
+    size,
+    ...overrides,
+  };
+}
+
 /** Rotate `p` around `origin` by `deg` degrees (screen coordinates, y-down). */
 function rotate(p: Point, origin: Point, deg: number): Point {
   const rad = (deg * Math.PI) / 180;
@@ -99,7 +121,14 @@ describe("getShapeBounds", () => {
   });
 
   test("a pen stroke that never moves has a 1px box", () => {
-    expect(getShapeBounds(pen([{ x: 7, y: 7 }, { x: 7, y: 7 }]))).toEqual({
+    expect(
+      getShapeBounds(
+        pen([
+          { x: 7, y: 7 },
+          { x: 7, y: 7 },
+        ]),
+      ),
+    ).toEqual({
       x: 7,
       y: 7,
       width: 1,
@@ -278,5 +307,37 @@ describe("hitTestShape", () => {
     for (const shape of shapes) {
       expect(hitTestShape(shape, { x: 1000, y: 1000 })).toBe(false);
     }
+  });
+
+  test("render bounds include rotation so export does not crop corners", () => {
+    const rotated = getShapeRenderBounds(rect(0, 0, 100, 20, { rotation: 90 }));
+    expect(rotated).not.toBeNull();
+    expect(rotated!.width).toBeCloseTo(20);
+    expect(rotated!.height).toBeCloseTo(100);
+    // Same centre as the unrotated box (50, 10).
+    expect(rotated!.x).toBeCloseTo(40);
+    expect(rotated!.y).toBeCloseTo(-40);
+  });
+
+  test("render bounds match plain bounds when there is no rotation", () => {
+    const shape = rect(3, 4, 10, 20);
+    expect(getShapeRenderBounds(shape)).toEqual(getShapeBounds(shape));
+  });
+
+  test("sticker bounds are its square box, hit-tested through rotation", () => {
+    const shape = sticker(10, 20, 100);
+    expect(getShapeBounds(shape)).toEqual({
+      x: 10,
+      y: 20,
+      width: 100,
+      height: 100,
+    });
+    expect(hitTestShape(shape, { x: 60, y: 70 })).toBe(true);
+    expect(hitTestShape(shape, { x: 300, y: 300 })).toBe(false);
+
+    // Rotating the sticker keeps its on-screen hit area in sync.
+    const rotated = sticker(0, 0, 100, { rotation: 45 });
+    expect(hitTestShape(rotated, { x: 50, y: 50 })).toBe(true);
+    expect(hitTestShape(rotated, { x: 99, y: 1 })).toBe(false);
   });
 });

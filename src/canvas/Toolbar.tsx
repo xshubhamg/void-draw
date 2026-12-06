@@ -1,18 +1,19 @@
-import { 
-  Cursor, 
-  Pencil, 
-  Rectangle, 
-  Circle, 
-  LineSegment, 
-  Eraser, 
-  TextT, 
+import {
+  Cursor,
+  Pencil,
+  Rectangle,
+  Circle,
+  LineSegment,
+  Eraser,
+  TextT,
+  Sticker,
   Trash,
   Copy,
   StackPlus,
   StackMinus,
   LineSegments,
   DotsThreeOutline,
-  Selection
+  Selection,
 } from "@phosphor-icons/react";
 import { Tool, Color, StrokeWidth, StrokeStyle } from "./types";
 import { m, AnimatePresence } from "framer-motion";
@@ -36,6 +37,7 @@ interface ToolbarProps {
   onStrokeStyleChange: (style: StrokeStyle) => void;
   onDelete: () => void;
   onDuplicate: () => void;
+  onOpenStickers: () => void;
   onBringToFront: () => void;
   onSendToBack: () => void;
 }
@@ -63,13 +65,14 @@ export function Toolbar({
   onStrokeStyleChange,
   onDelete,
   onDuplicate,
+  onOpenStickers,
   onBringToFront,
   onSendToBack,
 }: ToolbarProps) {
   return (
     <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex flex-col items-center gap-3 z-20 w-auto max-w-[95vw]">
       {/* Main Tools */}
-      <m.div 
+      <m.div
         initial={{ y: 20, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
         transition={{ delay: 0.1, duration: 0.4 }}
@@ -84,9 +87,9 @@ export function Toolbar({
               onClick={() => onToolChange(tool.id)}
               className={cn(
                 "p-2.5 rounded-xl transition-all relative group",
-                isActive 
-                  ? "bg-primary text-white shadow-md shadow-primary/20" 
-                  : "text-text-muted hover:bg-canvas hover:text-text-main"
+                isActive
+                  ? "bg-primary text-white shadow-md shadow-primary/20"
+                  : "text-text-muted hover:bg-canvas hover:text-text-main",
               )}
               title={tool.label}
             >
@@ -97,9 +100,17 @@ export function Toolbar({
             </button>
           );
         })}
-        
+
         <div className="w-px h-6 bg-border-subtle mx-1" />
-        
+
+        <button
+          onClick={onOpenStickers}
+          className="p-2.5 rounded-xl text-text-muted hover:bg-canvas hover:text-text-main transition-all"
+          title="Add a sticker"
+        >
+          <Sticker size={20} weight="bold" />
+        </button>
+
         <button
           onClick={onDelete}
           className="p-2.5 rounded-xl text-text-muted hover:bg-red-50 hover:text-red-500 transition-all dark:hover:bg-red-950/30"
@@ -134,7 +145,7 @@ export function Toolbar({
       </m.div>
 
       {/* Properties Bar */}
-      <m.div 
+      <m.div
         initial={{ y: 20, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
         transition={{ delay: 0.2, duration: 0.4 }}
@@ -148,9 +159,9 @@ export function Toolbar({
               onClick={() => onColorChange(color)}
               className={cn(
                 "w-6 h-6 rounded-full border-2 transition-transform hover:scale-110",
-                activeColor.value === color.value 
-                  ? "border-primary scale-110" 
-                  : "border-transparent"
+                activeColor.value === color.value
+                  ? "border-primary scale-110"
+                  : "border-transparent",
               )}
               style={{ backgroundColor: color.value }}
               title={color.name}
@@ -170,7 +181,7 @@ export function Toolbar({
                 "w-8 h-8 rounded-lg flex items-center justify-center text-[10px] font-bold transition-all",
                 activeStrokeWidth.value === sw.value
                   ? "bg-canvas text-primary"
-                  : "text-text-muted hover:bg-canvas/50"
+                  : "text-text-muted hover:bg-canvas/50",
               )}
             >
               {sw.label}
@@ -197,7 +208,7 @@ export function Toolbar({
                   "w-8 h-8 rounded-lg flex items-center justify-center transition-all",
                   isActive
                     ? "bg-canvas text-primary"
-                    : "text-text-muted hover:bg-canvas/50"
+                    : "text-text-muted hover:bg-canvas/50",
                 )}
                 title={`${style.id} stroke`}
               >
