@@ -1,4 +1,5 @@
-export type Tool = "select" | "pen" | "rect" | "ellipse" | "line" | "text" | "eraser";
+export type Tool =
+  "select" | "pen" | "rect" | "ellipse" | "line" | "text" | "eraser";
 
 export interface Color {
   name: string;
@@ -15,7 +16,8 @@ export interface Point {
   y: number;
 }
 
-export type ShapeType = "pen" | "rect" | "ellipse" | "line" | "text";
+export type ShapeType =
+  "pen" | "rect" | "ellipse" | "line" | "text" | "sticker";
 export type StrokeStyle = "solid" | "dashed" | "dotted";
 
 interface BaseShape {
@@ -67,7 +69,18 @@ export interface TextShape extends BaseShape {
   fontFamily?: string;
 }
 
-export type Shape = PenShape | RectShape | EllipseShape | LineShape | TextShape;
+export interface StickerShape extends BaseShape {
+  type: "sticker";
+  /** Id from the trazo-stickers catalog, e.g. "heart-cat". */
+  stickerId: string;
+  x: number;
+  y: number;
+  /** Square side length in world units. */
+  size: number;
+}
+
+export type Shape =
+  PenShape | RectShape | EllipseShape | LineShape | TextShape | StickerShape;
 
 export type FontStyle = "sans" | "serif" | "mono" | "handwritten";
 export type BackgroundPattern = "dots" | "lines" | "none";
@@ -83,3 +96,16 @@ export interface UserPreferences {
   autoSave: boolean;
   theme?: Theme;
 }
+
+export const DEFAULT_PREFERENCES: UserPreferences = {
+  showGrid: true,
+  gridSize: 24,
+  snapToGrid: false,
+  defaultFont: "sans",
+  defaultStrokeStyle: "solid",
+  backgroundPattern: "dots",
+  autoSave: true,
+  theme: "dark",
+};
+
+export type SaveStatus = "idle" | "saving" | "saved" | "error";
